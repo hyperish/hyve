@@ -18,10 +18,14 @@ struct Page {
     cursor: Option<String>,
 }
 
-fn fixture() -> (String, Page) {
-    let mut state = 1234567u32;
+fn fixture(mut state: u32) -> (String, Page) {
+    let cursor_first = state % 2 == 0;
     let mut items = Vec::new();
-    let mut json = String::from("{\"items\":[");
+    let mut json = String::from(if cursor_first {
+        r#"{"cursor":"next","items":["#
+    } else {
+        r#"{"items":["#
+    });
     for id in 0..100 {
         let item = Item {
             id,
@@ -47,7 +51,11 @@ fn fixture() -> (String, Page) {
         write!(json, "{{{}}}", fields.join(",")).unwrap();
         items.push(item);
     }
-    json.push_str("],\"cursor\":\"next\"}");
+    json.push_str(if cursor_first {
+        "]}"
+    } else {
+        r#"],"cursor":"next"}"#
+    });
     (
         json,
         Page {
@@ -58,7 +66,7 @@ fn fixture() -> (String, Page) {
 }
 
 fn main() {
-    let (input, expected) = fixture();
+    let pages: Vec<_> = (0..8).map(|i| fixture(1234567 + i * 7919)).collect();
     let decoders: [fn(&str) -> Page; 3] = [
         |s| hyve::serde::from_json(s).unwrap(),
         |s| serde_json::from_str(s).unwrap(),
@@ -66,14 +74,17 @@ fn main() {
     ];
     let mut times: [Vec<f64>; 3] = Default::default();
     for decoder in decoders {
-        assert_eq!(decoder(&input), expected);
+        for (input, expected) in &pages {
+            assert_eq!(&decoder(input), expected);
+        }
     }
     for round in 0..22 {
         for offset in 0..3 {
             let i = (round + offset) % 3;
             let start = Instant::now();
-            for _ in 0..1000 {
-                black_box(decoders[i](black_box(&input)));
+            for n in 0..1000 {
+                let (input, _) = &pages[n % pages.len()];
+                black_box(decoders[i](black_box(input)));
             }
             if round != 0 {
                 times[i].push(start.elapsed().as_secs_f64() * 1000.0);

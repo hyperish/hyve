@@ -518,8 +518,54 @@ impl<'a> JsonReader<'a> {
         }
     }
 
+    /// Single-pass conversion for common non-negative numbers. At most 15
+    /// digits keeps both the coefficient and decimal divisor exactly representable
+    /// in f64. Other spellings keep the full grammar, range and diagnostic path.
+    #[inline]
+    fn short_number<const FRACTION: bool>(&mut self) -> Option<(u64, u64)> {
+        let input = &self.bytes()[self.pos..];
+        let (&first, _) = input.split_first()?;
+        if !first.is_ascii_digit() {
+            return None;
+        }
+        // Bound the accumulator even for arbitrarily long input.
+        let window = &input[..input.len().min(16)];
+        let mut value = u64::from(first - b'0');
+        let mut i = 1;
+        if first != b'0' {
+            while let Some(&digit @ b'0'..=b'9') = window.get(i) {
+                value = value * 10 + u64::from(digit - b'0');
+                i += 1;
+            }
+        }
+        let mut divisor = 1;
+        let has_fraction = FRACTION && input.get(i) == Some(&b'.');
+        if has_fraction {
+            i += 1;
+            let start = i;
+            while let Some(&digit @ b'0'..=b'9') = window.get(i) {
+                value = value * 10 + u64::from(digit - b'0');
+                divisor *= 10;
+                i += 1;
+            }
+            if i == start {
+                return None;
+            }
+        }
+        if i - usize::from(has_fraction) > 15
+            || matches!(input.get(i), Some(b'0'..=b'9' | b'.' | b'e' | b'E'))
+        {
+            return None;
+        }
+        self.pos += i;
+        Some((value, divisor))
+    }
+
     /// Reads an integer given as a number or a decimal string, as `i128`.
     pub fn read_int(&mut self) -> Result<i128, DecodeError> {
+        if let Some((value, _)) = self.short_number::<false>() {
+            return Ok(i128::from(value));
+        }
         let text: Cow<'a, str> = match self.peek()? {
             Peek::Number => Cow::Borrowed(self.read_number()?),
             Peek::String => self.read_string()?,
@@ -534,6 +580,9 @@ impl<'a> JsonReader<'a> {
 
     /// Reads an unsigned integer given as a number or a decimal string.
     pub fn read_uint(&mut self) -> Result<u128, DecodeError> {
+        if let Some((value, _)) = self.short_number::<false>() {
+            return Ok(u128::from(value));
+        }
         let text: Cow<'a, str> = match self.peek()? {
             Peek::Number => Cow::Borrowed(self.read_number()?),
             Peek::String => self.read_string()?,
@@ -548,6 +597,9 @@ impl<'a> JsonReader<'a> {
 
     /// Reads a float given as a number or one of `"NaN"`, `"Infinity"`, `"-Infinity"`.
     pub fn read_float(&mut self) -> Result<f64, DecodeError> {
+        if let Some((value, divisor)) = self.short_number::<true>() {
+            return Ok(value as f64 / divisor as f64);
+        }
         match self.peek()? {
             Peek::Number => {
                 let t = self.read_number()?;
