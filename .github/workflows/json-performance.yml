@@ -14,7 +14,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1
       - name: Compare owned model decoders on native x86-64
         working-directory: apps/hyve-json-bench
         env:
@@ -22,4 +26,12 @@ jobs:
         run: |
           rustc -Vv
           lscpu | grep 'Model name'
-          cargo run --release --locked
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/json-target"
+          git worktree add --detach "$RUNNER_TEMP/reference" v0.1.0
+          cp -R "$PWD" "$RUNNER_TEMP/reference/apps/hyve-json-bench"
+          for source in "$RUNNER_TEMP/reference/apps/hyve-json-bench" "$PWD"; do
+            echo "Measuring $source"
+            cargo run --release --locked --manifest-path "$source/Cargo.toml"
+            RUSTFLAGS="-C target-feature=+simd128" cargo build --target wasm32-wasip1 --release --locked --manifest-path "$source/Cargo.toml"
+            node run-wasi.mjs "$CARGO_TARGET_DIR/wasm32-wasip1/release/hyve-json-bench.wasm"
+          done

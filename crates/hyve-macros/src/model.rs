@@ -302,6 +302,7 @@ pub(crate) fn expand_struct(
     });
     let known_prefixes = fields.iter().enumerate().filter_map(|(index, field)| {
         let key = &field.json;
+        // Bound the generated prefix matcher for long or escaped wire names.
         if key.len() > 32 || key.bytes().any(|b| b < 32 || matches!(b, b'"' | b'\\')) {
             return None;
         }
@@ -442,7 +443,7 @@ pub(crate) fn expand_struct(
                     }) {
                         i
                     } else if let ::core::option::Option::Some(key) = __r.next_key()? {
-                        match &*key { #(#names)* _ => usize::MAX }
+                        match &*key { #(#names)* _ => ::core::primitive::usize::MAX }
                     } else { break };
                     match __index {
                         #(#arms)*

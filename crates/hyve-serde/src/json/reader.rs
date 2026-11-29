@@ -365,6 +365,7 @@ impl<'a> JsonReader<'a> {
     }
 
     /// Recognizes an unescaped model key and its colon without decoding it twice.
+    /// The generated recognizer returns a key only for its exact quoted spelling plus colon.
     /// A miss leaves the cursor and error path untouched for the general reader.
     #[doc(hidden)]
     #[inline]
@@ -380,7 +381,11 @@ impl<'a> JsonReader<'a> {
             input.strip_prefix(b",")?
         };
         let (index, key) = recognize(prefix)?;
-        self.pos += usize::from(!first) + key.len() + 3;
+        let end = self.pos + usize::from(!first) + key.len() + 3;
+        if !self.src.is_char_boundary(end) {
+            return None;
+        }
+        self.pos = end;
         let frame = self.frames.last_mut()?;
         frame.first = false;
         frame.segment = Seg::Key(Cow::Borrowed(key));
