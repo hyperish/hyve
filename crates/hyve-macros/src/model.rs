@@ -300,17 +300,34 @@ pub(crate) fn expand_struct(
         let ty = &f.ty;
         quote!(let mut #slot: ::core::option::Option<#ty> = ::core::option::Option::None;)
     });
-    let arms = fields.iter().zip(&slots).map(|(f, slot)| {
-        let key = &f.json;
-        quote! {
-            #key => {
-                if #slot.is_some() {
-                    return ::core::result::Result::Err(__r.duplicate_field(#key));
-                }
-                #slot = ::core::option::Option::Some(#json::Json::decode_json(__r)?);
-            }
+    let known_prefixes = fields.iter().enumerate().filter_map(|(index, field)| {
+        let key = &field.json;
+        // Bound the generated prefix matcher for long or escaped wire names.
+        if key.len() > 32 || key.bytes().any(|b| b < 32 || matches!(b, b'"' | b'\\')) {
+            return None;
         }
+        let prefix = format!("\"{key}\":").into_bytes();
+        Some(quote!([#(#prefix,)* ..] => ::core::option::Option::Some((#index, #key)),))
     });
+    let names = fields.iter().enumerate().map(|(index, field)| {
+        let key = &field.json;
+        quote!(#key => #index,)
+    });
+    let arms = fields
+        .iter()
+        .zip(&slots)
+        .enumerate()
+        .map(|(index, (f, slot))| {
+            let key = &f.json;
+            quote! {
+                #index => {
+                    if #slot.is_some() {
+                        return ::core::result::Result::Err(__r.duplicate_field(#key));
+                    }
+                    #slot = ::core::option::Option::Some(#json::Json::decode_json(__r)?);
+                }
+            }
+        });
     let inits = fields.iter().zip(&slots).map(|(f, slot)| {
         let (ident, ty, key) = (&f.ident, &f.ty, &f.json);
         quote! {
@@ -419,8 +436,16 @@ pub(crate) fn expand_struct(
             fn decode_json(__r: &mut #json::JsonReader<'_>) -> ::core::result::Result<Self, #serde::DecodeError> {
                 __r.begin_object()?;
                 #(#slot_decls)*
-                while let ::core::option::Option::Some(__key) = __r.next_key()? {
-                    match &*__key {
+                loop {
+                    let __index = if let ::core::option::Option::Some(i) = __r.try_model_key(|bytes| match bytes {
+                        #(#known_prefixes)*
+                        _ => ::core::option::Option::None,
+                    }) {
+                        i
+                    } else if let ::core::option::Option::Some(key) = __r.next_key()? {
+                        match &*key { #(#names)* _ => ::core::primitive::usize::MAX }
+                    } else { break };
+                    match __index {
                         #(#arms)*
                         _ => __r.skip_value()?,
                     }

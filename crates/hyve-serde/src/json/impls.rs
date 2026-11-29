@@ -319,6 +319,37 @@ mod tests {
     }
 
     #[test]
+    fn short_numbers_match_full_precision_and_grammar() {
+        for integer in ["0", "1", "98", "912345678901234", "9007199254740993"] {
+            for fraction in ["", ".0", ".05", ".1234567", ".99999999999999"] {
+                let text = format!("{integer}{fraction}");
+                let expected = text.parse::<f64>().unwrap().to_bits();
+                assert_eq!(
+                    from_json::<f64>(&text).unwrap().to_bits(),
+                    expected,
+                    "{text}"
+                );
+            }
+            assert_eq!(
+                from_json::<u128>(integer).unwrap(),
+                integer.parse::<u128>().unwrap()
+            );
+        }
+        for text in ["01", "00.1", "12.", "12.e3", "5e", "2..5", "3.01.2"] {
+            assert!(from_json::<f64>(text).is_err(), "{text}");
+        }
+        for text in ["0.5", "1e4", "-0", "01"] {
+            assert!(from_json::<u64>(text).is_err(), "{text}");
+        }
+        for text in ["-0", "-0.00", " 12.5", "9e-100", "0.0000000000000000001"] {
+            assert_eq!(
+                from_json::<f64>(text).unwrap().to_bits(),
+                text.trim().parse::<f64>().unwrap().to_bits()
+            );
+        }
+    }
+
+    #[test]
     fn roundtrips() {
         rt(true);
         rt(i64::MIN);

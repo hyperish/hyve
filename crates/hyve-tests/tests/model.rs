@@ -266,3 +266,40 @@ fn maps_and_values_inside_models_are_plain_fields() {
     let m: BTreeMap<String, Tag> = [("k".to_string(), Tag { name: "v".into() })].into();
     assert_eq!(to_json(&m), r#"{"k":{"name":"v"}}"#);
 }
+
+#[test]
+fn shuffled_model_fields_and_general_reader_share_diagnostics() {
+    #[hyve::model]
+    #[derive(Debug, PartialEq)]
+    struct Example {
+        title: String,
+        tags: Vec<String>,
+    }
+    for pad in 0..24 {
+        let title = format!("{}한글", "x".repeat(pad));
+        let compact = format!(r#"{{"tags":["a","b"],"title":"{title}"}}"#);
+        let escaped =
+            format!(r#"{{ "t\u0069tle" : "{title}", "extra":{{"x":0}}, "tags":["a","b"] }}"#);
+        assert_eq!(
+            from_json::<Example>(&compact).unwrap(),
+            from_json::<Example>(&escaped).unwrap()
+        );
+        for bad in [0u8, 9, 10, 31] {
+            let invalid = format!(
+                "{{\"tags\":[\"{}{}\",\"b\"],\"title\":\"x\"}}",
+                "x".repeat(pad),
+                char::from(bad)
+            );
+            let error = from_json::<Example>(&invalid).unwrap_err();
+            assert_eq!(error.path(), "$.tags[0]");
+            assert_eq!(error.offset(), invalid.bytes().position(|b| b == bad));
+        }
+    }
+    assert!(
+        from_json::<Example>(r#"{"title":"a","tags":[],"t\u0069tle":"b"}"#)
+            .unwrap_err()
+            .message()
+            .contains("duplicate")
+    );
+    assert!(from_json::<Example>(r#"{"title":"a","tags":[],}"#).is_err());
+}

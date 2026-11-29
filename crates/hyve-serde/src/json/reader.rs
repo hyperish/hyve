@@ -24,13 +24,14 @@ pub enum Peek {
 }
 
 enum Seg<'a> {
+    Empty,
     Key(Cow<'a, str>),
     Index(usize),
 }
 
-struct Frame {
+struct Frame<'a> {
     first: bool,
-    pushed: bool,
+    segment: Seg<'a>,
     index: usize,
 }
 
@@ -44,8 +45,7 @@ pub struct JsonReader<'a> {
     src: &'a str,
     pos: usize,
     limits: JsonLimits,
-    frames: Vec<Frame>,
-    path: Vec<Seg<'a>>,
+    frames: Vec<Frame<'a>>,
 }
 
 impl<'a> JsonReader<'a> {
@@ -67,7 +67,6 @@ impl<'a> JsonReader<'a> {
             pos: 0,
             limits,
             frames: Vec::new(),
-            path: Vec::new(),
         })
     }
 
@@ -78,8 +77,9 @@ impl<'a> JsonReader<'a> {
     /// The current path (`$`, `$.items[3].name`).
     pub fn path(&self) -> String {
         let mut s = String::from("$");
-        for seg in &self.path {
-            match seg {
+        for frame in &self.frames {
+            match &frame.segment {
+                Seg::Empty => {}
                 Seg::Key(k) => {
                     s.push('.');
                     s.push_str(k);
@@ -224,7 +224,23 @@ impl<'a> JsonReader<'a> {
         let b = self.bytes();
         let start = self.pos + 1;
         let mut i = start;
-        // Fast path: no escapes.
+        // Skip eight ordinary bytes at a time. Subtracting a repeated threshold
+        // raises a high bit in the first lane below it (on quote/slash XOR, zero).
+        const LANES: u64 = 0x0101_0101_0101_0101;
+        for chunk in b[start..].chunks_exact(8) {
+            let word = u64::from_le_bytes(chunk.try_into().unwrap());
+            let q = word ^ (LANES * u64::from(b'"'));
+            let slash = word ^ (LANES * u64::from(b'\\'));
+            let special = (word.wrapping_sub(LANES * 32) & !word)
+                | (q.wrapping_sub(LANES) & !q)
+                | (slash.wrapping_sub(LANES) & !slash);
+            let mask = special & (LANES << 7);
+            if mask != 0 {
+                i += (mask.trailing_zeros() / 8) as usize;
+                break;
+            }
+            i += 8;
+        }
         while i < b.len() {
             match b[i] {
                 b'"' => {
@@ -342,10 +358,38 @@ impl<'a> JsonReader<'a> {
         self.pos += 1;
         self.frames.push(Frame {
             first: true,
-            pushed: false,
+            segment: Seg::Empty,
             index: 0,
         });
         Ok(())
+    }
+
+    /// Recognizes an unescaped model key and its colon without decoding it twice.
+    /// The generated recognizer returns a key only for its exact quoted spelling plus colon.
+    /// A miss leaves the cursor and error path untouched for the general reader.
+    #[doc(hidden)]
+    #[inline]
+    pub fn try_model_key(
+        &mut self,
+        recognize: impl FnOnce(&[u8]) -> Option<(usize, &'static str)>,
+    ) -> Option<usize> {
+        let first = self.frames.last()?.first;
+        let input = &self.bytes()[self.pos..];
+        let prefix = if first {
+            input
+        } else {
+            input.strip_prefix(b",")?
+        };
+        let (index, key) = recognize(prefix)?;
+        let end = self.pos + usize::from(!first) + key.len() + 3;
+        if !self.src.is_char_boundary(end) {
+            return None;
+        }
+        self.pos = end;
+        let frame = self.frames.last_mut()?;
+        frame.first = false;
+        frame.segment = Seg::Key(Cow::Borrowed(key));
+        Some(index)
     }
 
     /// The next key of the current object, or `None` after consuming `}`.
@@ -380,9 +424,8 @@ impl<'a> JsonReader<'a> {
         self.pos += 1;
         if let Some(f) = self.frames.last_mut() {
             f.first = false;
-            f.pushed = true;
+            f.segment = Seg::Key(key.clone());
         }
-        self.path.push(Seg::Key(key.clone()));
         Ok(Some(key))
     }
 
@@ -395,13 +438,14 @@ impl<'a> JsonReader<'a> {
         self.pos += 1;
         self.frames.push(Frame {
             first: true,
-            pushed: false,
+            segment: Seg::Empty,
             index: 0,
         });
         Ok(())
     }
 
     /// Whether another element follows; consumes `]` when not.
+    #[inline]
     pub fn next_element(&mut self) -> Result<bool, DecodeError> {
         let first = self.frames.last().map(|f| f.first).unwrap_or(true);
         self.pop_seg();
@@ -426,26 +470,17 @@ impl<'a> JsonReader<'a> {
                 }));
             }
         }
-        let idx = match self.frames.last_mut() {
-            Some(f) => {
-                let i = f.index;
-                f.first = false;
-                f.pushed = true;
-                f.index += 1;
-                i
-            }
-            None => 0,
-        };
-        self.path.push(Seg::Index(idx));
+        if let Some(frame) = self.frames.last_mut() {
+            frame.first = false;
+            frame.segment = Seg::Index(frame.index);
+            frame.index += 1;
+        }
         Ok(true)
     }
 
     fn pop_seg(&mut self) {
         if let Some(f) = self.frames.last_mut() {
-            if f.pushed {
-                f.pushed = false;
-                self.path.pop();
-            }
+            f.segment = Seg::Empty;
         }
     }
 
@@ -483,8 +518,54 @@ impl<'a> JsonReader<'a> {
         }
     }
 
+    /// Single-pass conversion for common non-negative numbers. At most 15
+    /// digits keeps both the coefficient and decimal divisor exactly representable
+    /// in f64. Other spellings keep the full grammar, range and diagnostic path.
+    #[inline]
+    fn short_number<const FRACTION: bool>(&mut self) -> Option<(u64, u64)> {
+        let input = &self.bytes()[self.pos..];
+        let (&first, _) = input.split_first()?;
+        if !first.is_ascii_digit() {
+            return None;
+        }
+        // Bound the accumulator even for arbitrarily long input.
+        let window = &input[..input.len().min(16)];
+        let mut value = u64::from(first - b'0');
+        let mut i = 1;
+        if first != b'0' {
+            while let Some(&digit @ b'0'..=b'9') = window.get(i) {
+                value = value * 10 + u64::from(digit - b'0');
+                i += 1;
+            }
+        }
+        let mut divisor = 1;
+        let has_fraction = FRACTION && input.get(i) == Some(&b'.');
+        if has_fraction {
+            i += 1;
+            let start = i;
+            while let Some(&digit @ b'0'..=b'9') = window.get(i) {
+                value = value * 10 + u64::from(digit - b'0');
+                divisor *= 10;
+                i += 1;
+            }
+            if i == start {
+                return None;
+            }
+        }
+        if i - usize::from(has_fraction) > 15
+            || matches!(input.get(i), Some(b'0'..=b'9' | b'.' | b'e' | b'E'))
+        {
+            return None;
+        }
+        self.pos += i;
+        Some((value, divisor))
+    }
+
     /// Reads an integer given as a number or a decimal string, as `i128`.
     pub fn read_int(&mut self) -> Result<i128, DecodeError> {
+        if let Some((value, _)) = self.short_number::<false>() {
+            return Ok(i128::from(value));
+        }
         let text: Cow<'a, str> = match self.peek()? {
             Peek::Number => Cow::Borrowed(self.read_number()?),
             Peek::String => self.read_string()?,
@@ -499,6 +580,9 @@ impl<'a> JsonReader<'a> {
 
     /// Reads an unsigned integer given as a number or a decimal string.
     pub fn read_uint(&mut self) -> Result<u128, DecodeError> {
+        if let Some((value, _)) = self.short_number::<false>() {
+            return Ok(u128::from(value));
+        }
         let text: Cow<'a, str> = match self.peek()? {
             Peek::Number => Cow::Borrowed(self.read_number()?),
             Peek::String => self.read_string()?,
@@ -513,6 +597,9 @@ impl<'a> JsonReader<'a> {
 
     /// Reads a float given as a number or one of `"NaN"`, `"Infinity"`, `"-Infinity"`.
     pub fn read_float(&mut self) -> Result<f64, DecodeError> {
+        if let Some((value, divisor)) = self.short_number::<true>() {
+            return Ok(value as f64 / divisor as f64);
+        }
         match self.peek()? {
             Peek::Number => {
                 let t = self.read_number()?;

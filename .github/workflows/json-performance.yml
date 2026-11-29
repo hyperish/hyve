@@ -1,0 +1,45 @@
+name: JSON decoding measurements
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'crates/hyve-serde/**'
+      - 'crates/hyve-macros/**'
+      - 'apps/hyve-json-bench/**'
+      - '.github/workflows/json-performance.yml'
+permissions:
+  contents: read
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1
+      - name: Compare owned model decoders with v0.1.0
+        working-directory: apps/hyve-json-bench
+        env:
+          RUSTFLAGS: -C target-cpu=native
+        run: |
+          rustc -Vv
+          lscpu | grep 'Model name'
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/json-target"
+          git worktree add --detach "$RUNNER_TEMP/reference" v0.1.0
+          cp -R "$PWD" "$RUNNER_TEMP/reference/apps/hyve-json-bench"
+          node --version
+          for source in "$RUNNER_TEMP/reference/apps/hyve-json-bench" "$PWD"; do
+            echo "Measuring $source"
+            args=()
+            if [[ "$source" == "$PWD" ]]; then args+=(--require-lead); fi
+            cargo run --release --locked --manifest-path "$source/Cargo.toml" -- "${args[@]}"
+            if [[ "$(uname -m)" != x86_64 ]]; then continue; fi
+            RUSTFLAGS="-C target-feature=+simd128" cargo build --target wasm32-wasip1 --release --locked --manifest-path "$source/Cargo.toml"
+            node run-wasi.mjs "$CARGO_TARGET_DIR/wasm32-wasip1/release/hyve-json-bench.wasm" "${args[@]}"
+          done
