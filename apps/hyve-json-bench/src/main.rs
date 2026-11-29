@@ -91,8 +91,17 @@ fn main() {
             }
         }
     }
-    for (name, mut samples) in ["Hyve", "serde_json", "sonic-rs"].into_iter().zip(times) {
+    let medians = times.map(|mut samples| {
         samples.sort_by(f64::total_cmp);
-        println!("{name}: {:.3} us/page (21 samples)", samples[10]);
+        samples[10]
+    });
+    for (name, median) in ["Hyve", "serde_json", "sonic-rs"].into_iter().zip(medians) {
+        println!("{name}: {median:.3} us/page (21 samples)");
+    }
+    if std::env::args().any(|arg| arg == "--require-lead") {
+        assert!(
+            medians[0] < medians[1] && medians[0] < medians[2],
+            "Hyve must decode this workload faster than both reference decoders"
+        );
     }
 }
