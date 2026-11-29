@@ -24,13 +24,14 @@ pub enum Peek {
 }
 
 enum Seg<'a> {
+    Empty,
     Key(Cow<'a, str>),
     Index(usize),
 }
 
-struct Frame {
+struct Frame<'a> {
     first: bool,
-    pushed: bool,
+    segment: Seg<'a>,
     index: usize,
 }
 
@@ -44,8 +45,7 @@ pub struct JsonReader<'a> {
     src: &'a str,
     pos: usize,
     limits: JsonLimits,
-    frames: Vec<Frame>,
-    path: Vec<Seg<'a>>,
+    frames: Vec<Frame<'a>>,
 }
 
 impl<'a> JsonReader<'a> {
@@ -67,7 +67,6 @@ impl<'a> JsonReader<'a> {
             pos: 0,
             limits,
             frames: Vec::new(),
-            path: Vec::new(),
         })
     }
 
@@ -78,8 +77,9 @@ impl<'a> JsonReader<'a> {
     /// The current path (`$`, `$.items[3].name`).
     pub fn path(&self) -> String {
         let mut s = String::from("$");
-        for seg in &self.path {
-            match seg {
+        for frame in &self.frames {
+            match &frame.segment {
+                Seg::Empty => {}
                 Seg::Key(k) => {
                     s.push('.');
                     s.push_str(k);
@@ -224,7 +224,23 @@ impl<'a> JsonReader<'a> {
         let b = self.bytes();
         let start = self.pos + 1;
         let mut i = start;
-        // Fast path: no escapes.
+        // Skip eight ordinary bytes at a time. Subtracting a repeated threshold
+        // raises a high bit in the first lane below it (on quote/slash XOR, zero).
+        const LANES: u64 = 0x0101_0101_0101_0101;
+        for chunk in b[start..].chunks_exact(8) {
+            let word = u64::from_le_bytes(chunk.try_into().unwrap());
+            let q = word ^ (LANES * u64::from(b'"'));
+            let slash = word ^ (LANES * u64::from(b'\\'));
+            let special = (word.wrapping_sub(LANES * 32) & !word)
+                | (q.wrapping_sub(LANES) & !q)
+                | (slash.wrapping_sub(LANES) & !slash);
+            let mask = special & (LANES << 7);
+            if mask != 0 {
+                i += (mask.trailing_zeros() / 8) as usize;
+                break;
+            }
+            i += 8;
+        }
         while i < b.len() {
             match b[i] {
                 b'"' => {
@@ -342,7 +358,7 @@ impl<'a> JsonReader<'a> {
         self.pos += 1;
         self.frames.push(Frame {
             first: true,
-            pushed: false,
+            segment: Seg::Empty,
             index: 0,
         });
         Ok(())
@@ -365,11 +381,9 @@ impl<'a> JsonReader<'a> {
         };
         let (index, key) = recognize(prefix)?;
         self.pos += usize::from(!first) + key.len() + 3;
-        self.pop_seg();
         let frame = self.frames.last_mut()?;
         frame.first = false;
-        frame.pushed = true;
-        self.path.push(Seg::Key(Cow::Borrowed(key)));
+        frame.segment = Seg::Key(Cow::Borrowed(key));
         Some(index)
     }
 
@@ -405,9 +419,8 @@ impl<'a> JsonReader<'a> {
         self.pos += 1;
         if let Some(f) = self.frames.last_mut() {
             f.first = false;
-            f.pushed = true;
+            f.segment = Seg::Key(key.clone());
         }
-        self.path.push(Seg::Key(key.clone()));
         Ok(Some(key))
     }
 
@@ -420,13 +433,14 @@ impl<'a> JsonReader<'a> {
         self.pos += 1;
         self.frames.push(Frame {
             first: true,
-            pushed: false,
+            segment: Seg::Empty,
             index: 0,
         });
         Ok(())
     }
 
     /// Whether another element follows; consumes `]` when not.
+    #[inline]
     pub fn next_element(&mut self) -> Result<bool, DecodeError> {
         let first = self.frames.last().map(|f| f.first).unwrap_or(true);
         self.pop_seg();
@@ -451,26 +465,17 @@ impl<'a> JsonReader<'a> {
                 }));
             }
         }
-        let idx = match self.frames.last_mut() {
-            Some(f) => {
-                let i = f.index;
-                f.first = false;
-                f.pushed = true;
-                f.index += 1;
-                i
-            }
-            None => 0,
-        };
-        self.path.push(Seg::Index(idx));
+        if let Some(frame) = self.frames.last_mut() {
+            frame.first = false;
+            frame.segment = Seg::Index(frame.index);
+            frame.index += 1;
+        }
         Ok(true)
     }
 
     fn pop_seg(&mut self) {
         if let Some(f) = self.frames.last_mut() {
-            if f.pushed {
-                f.pushed = false;
-                self.path.pop();
-            }
+            f.segment = Seg::Empty;
         }
     }
 

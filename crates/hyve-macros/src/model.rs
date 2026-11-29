@@ -302,7 +302,7 @@ pub(crate) fn expand_struct(
     });
     let known_prefixes = fields.iter().enumerate().filter_map(|(index, field)| {
         let key = &field.json;
-        if key.bytes().any(|b| b < 32 || matches!(b, b'"' | b'\\')) {
+        if key.len() > 32 || key.bytes().any(|b| b < 32 || matches!(b, b'"' | b'\\')) {
             return None;
         }
         let prefix = format!("\"{key}\":").into_bytes();
