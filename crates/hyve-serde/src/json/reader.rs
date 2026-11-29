@@ -348,6 +348,31 @@ impl<'a> JsonReader<'a> {
         Ok(())
     }
 
+    /// Recognizes an unescaped model key and its colon without decoding it twice.
+    /// A miss leaves the cursor and error path untouched for the general reader.
+    #[doc(hidden)]
+    #[inline]
+    pub fn try_model_key(
+        &mut self,
+        recognize: impl FnOnce(&[u8]) -> Option<(usize, &'static str)>,
+    ) -> Option<usize> {
+        let first = self.frames.last()?.first;
+        let input = &self.bytes()[self.pos..];
+        let prefix = if first {
+            input
+        } else {
+            input.strip_prefix(b",")?
+        };
+        let (index, key) = recognize(prefix)?;
+        self.pos += usize::from(!first) + key.len() + 3;
+        self.pop_seg();
+        let frame = self.frames.last_mut()?;
+        frame.first = false;
+        frame.pushed = true;
+        self.path.push(Seg::Key(Cow::Borrowed(key)));
+        Some(index)
+    }
+
     /// The next key of the current object, or `None` after consuming `}`.
     pub fn next_key(&mut self) -> Result<Option<Cow<'a, str>>, DecodeError> {
         let first = self.frames.last().map(|f| f.first).unwrap_or(true);

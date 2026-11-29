@@ -1,0 +1,25 @@
+name: JSON decoding measurements
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'crates/hyve-serde/**'
+      - 'crates/hyve-macros/**'
+      - 'apps/hyve-json-bench/**'
+      - '.github/workflows/json-performance.yml'
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Compare owned model decoders on native x86-64
+        working-directory: apps/hyve-json-bench
+        env:
+          RUSTFLAGS: -C target-cpu=native
+        run: |
+          rustc -Vv
+          lscpu | grep 'Model name'
+          cargo run --release --locked
