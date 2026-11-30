@@ -98,6 +98,9 @@ jobs:
   fullstack:
     name: Generated fullstack notes with ${{ matrix.source }} crates
     strategy:
+      # The registry variant fails until a release's crates are published;
+      # the siblings variant must still report on its own.
+      fail-fast: false
       matrix:
         source: [registry, siblings]
     runs-on: ubuntu-latest
