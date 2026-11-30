@@ -122,7 +122,9 @@ fn reserve(path: &Path) -> io::Result<OwnedHandle> {
 /// A named pipe owned exclusively by this user.
 pub struct Listener {
     path: PathBuf,
-    next: NamedPipeServer,
+    // The instance the next client connects to. `None` after creating it
+    // failed; the next `accept` creates it again.
+    next: Option<NamedPipeServer>,
     _reservation: OwnedHandle,
 }
 impl Listener {
@@ -133,13 +135,21 @@ impl Listener {
         Ok(Self {
             _reservation: reservation,
             path: path.into(),
-            next: create(path, true)?,
+            next: Some(create(path, true)?),
         })
     }
     /// Waits for a client with access to the current user's pipe.
     pub async fn accept(&mut self) -> io::Result<ServerStream> {
-        self.next.connect().await?;
-        let next = create(&self.path, false)?;
-        Ok(std::mem::replace(&mut self.next, next))
+        let pending = match &mut self.next {
+            Some(pending) => pending,
+            None => self.next.insert(create(&self.path, false)?),
+        };
+        pending.connect().await?;
+        let connected = self.next.take().expect("connected instance");
+        // A failure here must not keep the connected instance as the next
+        // one: connecting it again would fail on every later call. The
+        // client is served; the next call retries the creation.
+        self.next = create(&self.path, false).ok();
+        Ok(connected)
     }
 }

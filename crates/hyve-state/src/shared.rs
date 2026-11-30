@@ -2,11 +2,13 @@
 //! shared value tracks a local node, and writers wake its event loop.
 use super::{Kind, NodeId, Runtime, Signal};
 use std::any::Any;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::rc::Rc;
-use std::sync::{Arc, LazyLock, Mutex, RwLock, TryLockError, Weak};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError, RwLock, TryLockError, Weak};
+use std::thread::ThreadId;
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
 type Subscribers = HashMap<u32, (NodeId, Weak<Inbox>)>;
@@ -41,7 +43,7 @@ impl Inbox {
 
 thread_local! {
     static INBOX: Arc<Inbox> = Arc::default();
-    static HOLDING_VALUE: Cell<bool> = const { Cell::new(false) };
+    static HELD: RefCell<Vec<Held>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Keeps a host's cross-thread wake callback registered for its lifetime.
@@ -113,6 +115,8 @@ pub fn drain_shared_updates() -> bool {
 struct Record {
     value: Box<dyn Any + Send + Sync>,
     subscribers: Mutex<Option<Subscribers>>,
+    /// Updates waiting for the value; new top-level reads let them go first.
+    writers: AtomicUsize,
 }
 
 type Registry = HashMap<NodeId, Arc<Record>>;
@@ -150,6 +154,7 @@ pub fn shared_signal<T: Send + Sync + 'static>(value: T) -> Signal<T> {
     let record = Record {
         value: Box::new(RwLock::new(value)),
         subscribers: Mutex::new(Some(HashMap::from([(id.runtime, (id, subscriber))]))),
+        writers: AtomicUsize::new(0),
     };
     REGISTRY
         .lock()
@@ -198,30 +203,150 @@ pub(super) fn dispose(id: NodeId) {
     });
 }
 
-struct Holding<'a>(&'a Cell<bool>, bool);
-impl Drop for Holding<'_> {
+// Locking rules. Updates never queue inside the lock: they retry
+// `try_write`, so a queued writer can never stop a thread from reading again
+// a value it is already reading. New top-level reads let waiting updates go
+// first so updates are not starved. A borrow nested inside another one waits
+// like any other, and fails only when threads each hold a value the next one
+// is waiting for, which would otherwise hang forever.
+
+// The shared values this thread is borrowing, innermost last.
+struct Held {
+    key: usize,
+    reading: bool,
+}
+
+/// Pops this thread's innermost borrow, also when the closure unwinds.
+struct HeldGuard;
+impl Drop for HeldGuard {
     fn drop(&mut self) {
-        self.0.set(self.1);
+        HELD.with(|held| {
+            held.borrow_mut().pop();
+        });
     }
 }
 
-// Top-level reads/writes wait for concurrent writers. A nested borrow never
-// waits on another held lock, which also prevents opposite-order deadlocks.
-fn borrow_value<R>(f: impl FnOnce(bool) -> R) -> R {
-    HOLDING_VALUE.with(|holding| {
-        let nested = holding.replace(true);
-        let _restore = Holding(holding, nested);
-        f(nested)
+fn hold(key: usize, reading: bool) -> HeldGuard {
+    HELD.with(|held| held.borrow_mut().push(Held { key, reading }));
+    HeldGuard
+}
+
+/// How this thread already borrows `key`: `Some(true)` reading,
+/// `Some(false)` updating, `None` not at all.
+fn held(key: usize) -> Option<bool> {
+    HELD.with(|held| {
+        held.borrow()
+            .iter()
+            .rev()
+            .find(|h| h.key == key)
+            .map(|h| h.reading)
     })
 }
 
-fn nested_lock<T>(result: Result<T, TryLockError<T>>) -> T {
-    match result {
-        Ok(value) => value,
-        Err(TryLockError::Poisoned(error)) => error.into_inner(),
-        Err(TryLockError::WouldBlock) => {
-            panic!("hyve-state: conflicting nested shared signal borrow")
+fn holding() -> Vec<usize> {
+    HELD.with(|held| held.borrow().iter().map(|h| h.key).collect())
+}
+
+/// A thread waiting inside a nested borrow: what it holds and what it wants.
+struct Wait {
+    thread: ThreadId,
+    holding: Vec<usize>,
+    on: usize,
+}
+
+static WAITS: Mutex<Vec<Wait>> = Mutex::new(Vec::new());
+
+// A waiting cycle seen this many consecutive times is a deadlock. A momentary
+// one (a read about to be shared) clears on the next attempt.
+const DEADLOCK_CHECKS: u32 = 200;
+
+/// Whether `me`, holding `mine` and waiting for `on`, closes a cycle of
+/// threads that each wait for a value another one holds.
+fn waits_in_cycle(waits: &[Wait], me: ThreadId, mine: &[usize], on: usize) -> bool {
+    let mut wanted = vec![on];
+    let mut visited = vec![me];
+    while let Some(lock) = wanted.pop() {
+        for w in waits {
+            if visited.contains(&w.thread) || !w.holding.contains(&lock) {
+                continue;
+            }
+            if mine.contains(&w.on) {
+                return true;
+            }
+            visited.push(w.thread);
+            wanted.push(w.on);
         }
+    }
+    false
+}
+
+fn backoff(attempt: u32) {
+    if attempt < 64 {
+        std::hint::spin_loop();
+        std::thread::yield_now();
+    } else {
+        #[cfg(not(target_arch = "wasm32"))]
+        std::thread::sleep(std::time::Duration::from_micros(50));
+        #[cfg(target_arch = "wasm32")]
+        std::thread::yield_now();
+    }
+}
+
+/// Retries `try_lock` until it succeeds. While this thread holds other
+/// values (`mine`), it also watches for a waiting cycle and fails instead of
+/// hanging.
+fn retry<G>(key: usize, mine: &[usize], try_lock: impl Fn() -> Result<G, TryLockError<G>>) -> G {
+    let me = std::thread::current().id();
+    let mut registered = false;
+    let mut cycle_checks = 0;
+    let mut attempt = 0;
+    let guard = loop {
+        match try_lock() {
+            Ok(guard) => break guard,
+            Err(TryLockError::Poisoned(e)) => break e.into_inner(),
+            Err(TryLockError::WouldBlock) => {}
+        }
+        if !mine.is_empty() {
+            let mut waits = WAITS.lock().unwrap_or_else(PoisonError::into_inner);
+            if !registered {
+                waits.push(Wait {
+                    thread: me,
+                    holding: mine.to_vec(),
+                    on: key,
+                });
+                registered = true;
+            }
+            if waits_in_cycle(&waits, me, mine, key) {
+                cycle_checks += 1;
+            } else {
+                cycle_checks = 0;
+            }
+            if cycle_checks >= DEADLOCK_CHECKS {
+                waits.retain(|w| w.thread != me);
+                drop(waits);
+                panic!(
+                    "hyve-state: shared signals borrowed in opposite orders on two threads; \
+                     each waits for a value the other holds"
+                );
+            }
+        }
+        backoff(attempt);
+        attempt = attempt.saturating_add(1);
+    };
+    if registered {
+        WAITS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|w| w.thread != me);
+    }
+    guard
+}
+
+/// Counts this thread as a waiting writer until it holds the lock.
+struct Writing<'a>(&'a AtomicUsize);
+impl Drop for Writing<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Release);
     }
 }
 
@@ -257,27 +382,48 @@ pub(super) fn read<T: 'static, R>(id: NodeId, track: bool, f: impl FnOnce(&T) ->
         Runtime::with(|rt| record.track(rt));
     }
     let lock = record.lock::<T>();
-    borrow_value(|nested| {
-        let value = if nested {
-            nested_lock(lock.try_read())
-        } else {
-            lock.read().unwrap_or_else(|e| e.into_inner())
-        };
-        f(&value)
-    })
+    let key = lock as *const RwLock<T> as usize;
+    let mine = holding();
+    let value = match held(key) {
+        // Reading again what this thread already reads: no writer can hold
+        // or queue on the lock, so this only waits out other readers being
+        // admitted.
+        Some(true) => retry(key, &[], || lock.try_read()),
+        Some(false) => panic!(
+            "hyve-state: conflicting nested shared signal borrow: this thread is updating the value"
+        ),
+        None if mine.is_empty() => {
+            let mut attempt = 0;
+            while record.writers.load(Ordering::Acquire) != 0 {
+                backoff(attempt);
+                attempt = attempt.saturating_add(1);
+            }
+            lock.read().unwrap_or_else(PoisonError::into_inner)
+        }
+        None => retry(key, &mine, || lock.try_read()),
+    };
+    let _held = hold(key, true);
+    f(&value)
 }
 
 pub(super) fn update<T: 'static>(id: NodeId, f: impl FnOnce(&mut T)) {
     let record = get(id);
     let lock = record.lock::<T>();
-    borrow_value(|nested| {
-        let mut value = if nested {
-            nested_lock(lock.try_write())
-        } else {
-            lock.write().unwrap_or_else(|e| e.into_inner())
+    let key = lock as *const RwLock<T> as usize;
+    if held(key).is_some() {
+        panic!(
+            "hyve-state: conflicting nested shared signal borrow: this thread is borrowing the value"
+        );
+    }
+    {
+        let mut value = {
+            record.writers.fetch_add(1, Ordering::AcqRel);
+            let _writing = Writing(&record.writers);
+            retry(key, &holding(), || lock.try_write())
         };
+        let _held = hold(key, false);
         f(&mut value);
-    });
+    }
     let targets: Vec<_> = {
         let mut state = record.subscribers.lock().expect("shared signal observers");
         let Some(subscribers) = state.as_mut() else {
