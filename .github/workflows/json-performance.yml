@@ -37,9 +37,13 @@ jobs:
           for source in "$RUNNER_TEMP/reference/apps/hyve-json-bench" "$PWD"; do
             echo "Measuring $source"
             args=()
-            if [[ "$source" == "$PWD" ]]; then args+=(--require-lead); fi
-            cargo run --release --locked --manifest-path "$source/Cargo.toml" -- "${args[@]}"
+            # The copied lock names this branch's Hyve version. The reference
+            # tree's version differs after a bump, so cargo may adjust only
+            # those path entries there; third-party versions stay locked.
+            locked=()
+            if [[ "$source" == "$PWD" ]]; then args+=(--require-lead); locked=(--locked); fi
+            cargo run --release "${locked[@]}" --manifest-path "$source/Cargo.toml" -- "${args[@]}"
             if [[ "$(uname -m)" != x86_64 ]]; then continue; fi
-            RUSTFLAGS="-C target-feature=+simd128" cargo build --target wasm32-wasip1 --release --locked --manifest-path "$source/Cargo.toml"
+            RUSTFLAGS="-C target-feature=+simd128" cargo build --target wasm32-wasip1 --release "${locked[@]}" --manifest-path "$source/Cargo.toml"
             node run-wasi.mjs "$CARGO_TARGET_DIR/wasm32-wasip1/release/hyve-json-bench.wasm" "${args[@]}"
           done
