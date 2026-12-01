@@ -10,7 +10,7 @@ on:
 env:
   # Use the sibling revisions exercised together in platform acceptance.
   ORBIC_REF: 1760b7b3b250ea57334b61f6517e08a548cb04f4
-  SERGE_REF: 255d2ae4c5bfa4d05ed97e41c8d5487b32f7c2f8
+  SERGE_REF: b25eeb31c51a736afbaa40f113f30fdf815943df
   CARGO_TERM_COLOR: always
   # Must match `rust-version` in Cargo.toml (hyperish/docs 05-development-rules.md §8).
   MSRV: "1.85"
@@ -161,6 +161,134 @@ jobs:
           for test in creating_a_note_persists_its_id_and_body invalid_notes_are_rejected_without_writing_a_row notes_are_created_and_listed; do
             grep -Fx "test $test ... ok" "$RUNNER_TEMP/notes-test.log"
           done
+
+  # docs/01-dx-and-dsl.md §2, 없는 도구의 설치: on a machine that has Rust and
+  # nothing else, `hyve init` and then `hyve dev --web` bring up the page.
+  first-run:
+    name: First run from nothing, hyve-serge from ${{ matrix.serge }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # registry: every tool comes from crates.io, as for a new user.
+        # sibling: `hyve-serge` is built from the serge checkout and is on
+        # PATH, which rehearses what a serge release will do before it is
+        # published.
+        serge: [registry, sibling]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SERGE: ${{ matrix.serge }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hyve
+      # serge's workspace has orbic as a sibling, so building `hyve-serge`
+      # from the checkout needs both.
+      - uses: actions/checkout@v4
+        with:
+          repository: hyperish/orbic
+          ref: ${{ env.ORBIC_REF }}
+          path: orbic
+      - uses: actions/checkout@v4
+        with:
+          repository: hyperish/serge
+          ref: ${{ env.SERGE_REF }}
+          path: serge
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            hyve
+            serge
+      - name: Install hyve
+        shell: bash
+        run: |
+          cargo install --debug --locked --path hyve/crates/hyve --root "$RUNNER_TEMP/installed"
+          if [[ "$SERGE" == sibling ]]; then
+            cargo build --locked --manifest-path serge/Cargo.toml -p serge-cli
+            cp serge/target/debug/hyve-serge "$RUNNER_TEMP/installed/bin/"
+          fi
+          echo "$RUNNER_TEMP/installed/bin" >> "$GITHUB_PATH"
+      - name: Nothing else the first run needs is there
+        shell: bash
+        run: |
+          absent() {
+            if command -v "$1"; then
+              echo "$1 is already on PATH, so this run would prove nothing" >&2
+              exit 1
+            fi
+          }
+          absent hyve-orbic
+          absent wasm-bindgen
+          if [[ "$SERGE" == registry ]]; then absent hyve-serge; fi
+          if rustup target list --installed | grep -Fx wasm32-unknown-unknown; then
+            echo "the wasm32 target is already installed, so this run would prove nothing" >&2
+            exit 1
+          fi
+          test ! -e "${CARGO_HOME:-$HOME/.cargo}/hyve-tools"
+      - name: hyve init, then hyve dev --web
+        shell: bash
+        run: |
+          tools="${CARGO_HOME:-$HOME/.cargo}/hyve-tools"
+          cd "$RUNNER_TEMP"
+          hyve init notes-app
+          cd notes-app
+          started=$(date +%s)
+          hyve dev --web > "$RUNNER_TEMP/dev.log" 2>&1 &
+          dev=$!
+          for _ in $(seq 1 600); do
+            if curl --silent --fail --max-time 2 --output /dev/null http://127.0.0.1:8080/; then break; fi
+            if ! kill -0 "$dev" 2>/dev/null; then break; fi
+            sleep 5
+          done
+          echo "the first run took $(( $(date +%s) - started )) s to serve the page or to stop"
+          grep -E '^hyve|Installed package|^error|^  (help|hint)|info: (downloading|installing) component' "$RUNNER_TEMP/dev.log" || true
+
+          # hyve installed the framework tools for real, into its own folder.
+          test -x "$tools"/orbic-cli-*/bin/hyve-orbic
+          if [[ "$SERGE" == registry ]]; then test -x "$tools"/serge-cli-*/bin/hyve-serge; fi
+
+          # serge-cli 0.1.1 was published before it could install the web
+          # tools. With it the first run stops at the missing target, and
+          # that is all this variant can show until a later serge is on
+          # crates.io.
+          serge=$(sed -n '/^name = "serge"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)
+          if [[ "$SERGE" == registry && "$serge" == 0.1.1 ]]; then
+            if wait "$dev"; then
+              echo "hyve dev ended well without serving a page" >&2
+              exit 1
+            fi
+            grep -F 'rustup target add wasm32-unknown-unknown' "$RUNNER_TEMP/dev.log"
+            exit 0
+          fi
+
+          # The page, its script and the backend through the page's proxy.
+          curl --silent --show-error --fail http://127.0.0.1:8080/ | grep -F 'import init from "/app.js"'
+          curl --silent --show-error --fail --output /dev/null http://127.0.0.1:8080/app.js
+          curl --silent --show-error --fail --output /dev/null http://127.0.0.1:8080/app_bg.wasm
+          curl --silent --show-error --fail http://127.0.0.1:8080/v1/notes
+
+          # The web tools were installed too, and nothing was put on PATH.
+          test -x "$tools"/wasm-bindgen-cli-*/bin/wasm-bindgen
+          rustup target list --installed | grep -Fx wasm32-unknown-unknown
+          if command -v hyve-orbic || command -v wasm-bindgen; then
+            echo "a tool was put on PATH" >&2
+            exit 1
+          fi
+
+          # Stopping hyve stops what it started.
+          kill -TERM "$dev"
+          wait "$dev" || true
+          sleep 6
+          if curl --silent --max-time 2 --output /dev/null http://127.0.0.1:8080/ ||
+            curl --silent --max-time 2 --output /dev/null http://127.0.0.1:3000/v1/notes; then
+            echo "a server outlived hyve dev" >&2
+            exit 1
+          fi
+      - name: Show the log when the run failed
+        if: failure()
+        shell: bash
+        run: tail -n 80 "$RUNNER_TEMP/dev.log" || true
 
   android-packages:
     name: Sign a release APK and App Bundle with widgets

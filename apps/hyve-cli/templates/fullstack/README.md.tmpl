@@ -11,7 +11,16 @@ hyve test         # create, validate, and list notes on an in-memory database
 
 Tables are created by the `.sql` files in `migrations/`, applied in name order.
 
-`hyve dev` runs the frameworks' tools: `cargo install serge-cli --version ={{serge}}`
-and `cargo install orbic-cli --version ={{orbic}}`. The browser build also needs
+The first `hyve dev` installs the tools it lacks: `serge-cli` {{serge}},
+`orbic-cli` {{orbic}}, and for the browser build the Rust target
+`wasm32-unknown-unknown` and `wasm-bindgen-cli` {{wasm_bindgen}}. They are
+compiled from source, so that run takes a few minutes. They go into
+`hyve-tools` in Cargo's home (`~/.cargo`), not onto your `PATH`, and tools
+you installed yourself are left as they are.
+
+`hyve dev --no-install` installs nothing and says what is missing. The
+commands to install them yourself are
+`cargo install serge-cli --version ={{serge}}`,
+`cargo install orbic-cli --version ={{orbic}}`,
 `rustup target add wasm32-unknown-unknown` and
 `cargo install wasm-bindgen-cli --version ={{wasm_bindgen}}`.

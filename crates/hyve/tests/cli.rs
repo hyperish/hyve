@@ -617,3 +617,299 @@ fn dev_stages_run_together_and_stop_together() {
     );
     assert!(t.elapsed() < Duration::from_secs(10), "{:?}", t.elapsed());
 }
+
+/// A workspace whose `Cargo.lock` has `orbic` (and `serge`) from crates.io
+/// at the given versions. `hyve` reads the lock file itself and asks Cargo
+/// only for the workspace without its dependencies, so nothing is fetched.
+#[cfg(unix)]
+fn registry_workspace(orbic: &str, serge: Option<&str>) -> PathBuf {
+    const SOURCE: &str = "source = \"registry+https://github.com/rust-lang/crates.io-index\"";
+    let mut dependencies = format!("orbic = \"={orbic}\"\n");
+    let mut lock = format!(
+        "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"orbic\"\nversion = \"{orbic}\"\n{SOURCE}\n"
+    );
+    if let Some(serge) = serge {
+        dependencies.push_str(&format!("serge = \"={serge}\"\n"));
+        lock.push_str(&format!(
+            "\n[[package]]\nname = \"serge\"\nversion = \"{serge}\"\n{SOURCE}\n"
+        ));
+    }
+    temp(&[
+        (
+            "Cargo.toml",
+            &format!(
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n{dependencies}\n[workspace]\n"
+            ),
+        ),
+        ("src/lib.rs", ""),
+        ("Cargo.lock", &lock),
+    ])
+}
+
+/// What a run of `hyve` with a stand-in `cargo install` left behind.
+#[cfg(unix)]
+struct Installing {
+    output: Output,
+    /// One line for each stage a stand-in tool ran, with what it was told
+    /// about installing.
+    stages: String,
+    /// One line for each `cargo install`.
+    installs: String,
+    /// The folder `hyve` keeps its own tools in.
+    tools: PathBuf,
+}
+
+/// Runs `hyve` where `cargo install` is a stand-in: it copies
+/// `<dir>/would-install/hyve-<framework>` into the root it is given, and
+/// fails when there is no such file. Every other Cargo command is the real
+/// one. Cargo's home is inside `dir`, and `PATH` has only `bin` and the
+/// system's own folders, so nothing of this machine is read or changed.
+#[cfg(unix)]
+fn hyve_installing(dir: &Path, bin: &Path, args: &[&str]) -> Installing {
+    use std::os::unix::fs::PermissionsExt;
+    let cargo = dir.join("stand-in-cargo");
+    std::fs::write(
+        &cargo,
+        "#!/bin/sh\n\
+         if [ \"$1\" != install ]; then exec \"$HYVE_REAL_CARGO\" \"$@\"; fi\n\
+         echo \"$*\" >> \"$HYVE_FAKE_INSTALLS\"\n\
+         framework=${2%-cli}\n\
+         root=$7\n\
+         [ -f \"$HYVE_WOULD_INSTALL/hyve-$framework\" ] || { echo 'error: no such package' >&2; exit 101; }\n\
+         mkdir -p \"$root/bin\" && cp \"$HYVE_WOULD_INSTALL/hyve-$framework\" \"$root/bin/\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::create_dir_all(bin).unwrap();
+    let home = dir.join("cargo-home");
+    let stages = dir.join("stages.log");
+    let installs = dir.join("installs.log");
+    let _ = std::fs::remove_file(&stages);
+    let _ = std::fs::remove_file(&installs);
+    let output = Command::new(env!("CARGO_BIN_EXE_hyve"))
+        .args(args)
+        .current_dir(dir)
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .env("CARGO", &cargo)
+        .env(
+            "HYVE_REAL_CARGO",
+            std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()),
+        )
+        .env("CARGO_HOME", &home)
+        .env("HYVE_WOULD_INSTALL", dir.join("would-install"))
+        .env("HYVE_FAKE_INSTALLS", &installs)
+        .env("HYVE_FAKE_LOG", &stages)
+        .env("CARGO_NET_OFFLINE", "true")
+        // A stage must not be told to install because the caller's
+        // environment says so.
+        .env("HYVE_TOOLS_INSTALL", "1")
+        .output()
+        .unwrap();
+    Installing {
+        output,
+        stages: std::fs::read_to_string(&stages).unwrap_or_default(),
+        installs: std::fs::read_to_string(&installs).unwrap_or_default(),
+        tools: home.join("hyve-tools"),
+    }
+}
+
+/// A stand-in tool for `framework` that `cargo install` would give, or that
+/// is on `PATH`: every stage it runs logs what it was told about installing.
+#[cfg(unix)]
+fn telling_tool(folder: &Path, framework: &str, version: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(folder).unwrap();
+    let path = folder.join(format!("hyve-{framework}"));
+    std::fs::write(
+        &path,
+        format!(
+            "#!/bin/sh\n\
+             if [ \"$1\" = stages ]; then printf '%s\\n' {version} dev codegen; exit 0; fi\n\
+             echo \"{framework} $* | from $0 | tools=$HYVE_TOOLS | install=$HYVE_TOOLS_INSTALL\" >> \"$HYVE_FAKE_LOG\"\n\
+             if [ \"$1\" = dev ]; then sleep 0.4; fi\n"
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// `hyve dev` installs a framework tool that is neither on `PATH` nor in
+/// its own folder, into that folder, and tells the stages they may do the
+/// same (`docs/01-dx-and-dsl.md` §2, 없는 도구의 설치).
+#[cfg(unix)]
+#[test]
+fn dev_installs_the_framework_tools_it_lacks() {
+    let d = registry_workspace("0.1.0", Some("0.2.0"));
+    let bin = d.join("bin");
+    telling_tool(&d.join("would-install"), "orbic", "0.1.0");
+    telling_tool(&d.join("would-install"), "serge", "0.2.0");
+
+    let run = hyve_installing(&d, &bin, &["dev", "--web"]);
+    let e = stderr(&run.output);
+    assert!(run.output.status.success(), "{e}");
+    let tools = run.tools.display().to_string();
+    assert_eq!(
+        run.installs,
+        format!(
+            "install orbic-cli --version =0.1.0 --locked --root {tools}/orbic-cli-0.1.0\n\
+             install serge-cli --version =0.2.0 --locked --root {tools}/serge-cli-0.2.0\n"
+        )
+    );
+    for line in [
+        format!("hyve: installing orbic-cli 0.1.0 into {tools}/orbic-cli-0.1.0"),
+        format!("hyve: installing serge-cli 0.2.0 into {tools}/serge-cli-0.2.0"),
+    ] {
+        assert!(e.contains(&line), "{e}");
+    }
+    // Both stages ran from the folder, with the option that is for `hyve`
+    // left out, and were told where the folder is and that they may add to it.
+    for line in [
+        format!(
+            "orbic dev --web | from {tools}/orbic-cli-0.1.0/bin/hyve-orbic | tools={tools} | install=1\n"
+        ),
+        format!(
+            "serge dev --web | from {tools}/serge-cli-0.2.0/bin/hyve-serge | tools={tools} | install=1\n"
+        ),
+    ] {
+        assert!(run.stages.contains(&line), "{}", run.stages);
+    }
+
+    // The next time they are there, and nothing is installed.
+    let again = hyve_installing(&d, &bin, &["dev"]);
+    assert!(again.output.status.success(), "{}", stderr(&again.output));
+    assert_eq!(again.installs, "");
+    assert!(!stderr(&again.output).contains("installing"));
+    assert_eq!(again.stages.lines().count(), 2, "{}", again.stages);
+
+    // Other commands use what is in the folder and are not told to install.
+    let codegen = hyve_installing(&d, &bin, &["codegen"]);
+    assert!(
+        codegen.output.status.success(),
+        "{}",
+        stderr(&codegen.output)
+    );
+    assert_eq!(codegen.installs, "");
+    assert_eq!(
+        codegen.stages,
+        format!(
+            "orbic codegen | from {tools}/orbic-cli-0.1.0/bin/hyve-orbic | tools={tools} | install=\n\
+             serge codegen | from {tools}/serge-cli-0.2.0/bin/hyve-serge | tools={tools} | install=\n"
+        )
+    );
+}
+
+/// Without leave to install, and in every command but `dev`, a missing tool
+/// is an error that says how to install it, as before.
+#[cfg(unix)]
+#[test]
+fn nothing_is_installed_without_leave() {
+    let d = registry_workspace("0.1.0", None);
+    let bin = d.join("bin");
+    telling_tool(&d.join("would-install"), "orbic", "0.1.0");
+
+    for args in [&["dev", "--no-install"][..], &["codegen"], &["build"]] {
+        let run = hyve_installing(&d, &bin, args);
+        let e = stderr(&run.output);
+        assert_eq!(run.output.status.code(), Some(1), "{args:?}: {e}");
+        assert!(e.contains("`hyve-orbic` could not be run"), "{args:?}: {e}");
+        assert!(
+            e.contains("cargo install orbic-cli --version =0.1.0"),
+            "{args:?}: {e}"
+        );
+        assert_eq!(run.installs, "", "{args:?}");
+        assert!(!run.tools.exists(), "{args:?}");
+    }
+
+    // A framework that comes from a path has no tool on crates.io that is
+    // known to be the same, so `dev` does not install one either.
+    let d = framework_workspace("0.1.0", None);
+    let locked = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+        .args(["generate-lockfile", "--offline"])
+        .current_dir(&d)
+        .status()
+        .unwrap();
+    assert!(locked.success());
+    let run = hyve_installing(&d, &d.join("bin"), &["dev"]);
+    let e = stderr(&run.output);
+    assert_eq!(run.output.status.code(), Some(1), "{e}");
+    assert!(e.contains("`hyve-orbic` could not be run"), "{e}");
+    assert_eq!(run.installs, "");
+}
+
+/// A tool on `PATH` at the workspace's version is used as it is. One at
+/// another version is left where it is, and the right one goes into the
+/// folder.
+#[cfg(unix)]
+#[test]
+fn a_tool_on_path_is_used_or_left_alone() {
+    let d = registry_workspace("0.1.0", None);
+    let bin = d.join("bin");
+    telling_tool(&d.join("would-install"), "orbic", "0.1.0");
+
+    telling_tool(&bin, "orbic", "0.1.0");
+    let run = hyve_installing(&d, &bin, &["dev"]);
+    assert!(run.output.status.success(), "{}", stderr(&run.output));
+    assert_eq!(run.installs, "");
+    assert!(
+        run.stages
+            .starts_with(&format!("orbic dev | from {}/hyve-orbic | ", bin.display())),
+        "{}",
+        run.stages
+    );
+
+    telling_tool(&bin, "orbic", "0.0.9");
+    let before = std::fs::read(bin.join("hyve-orbic")).unwrap();
+    let run = hyve_installing(&d, &bin, &["dev"]);
+    let e = stderr(&run.output);
+    assert!(run.output.status.success(), "{e}");
+    assert!(
+        e.contains("`hyve-orbic` on PATH is orbic 0.0.9, and this workspace uses orbic 0.1.0"),
+        "{e}"
+    );
+    assert_eq!(run.installs.lines().count(), 1, "{}", run.installs);
+    assert!(
+        run.stages.starts_with(&format!(
+            "orbic dev | from {}/orbic-cli-0.1.0/bin/hyve-orbic | ",
+            run.tools.display()
+        )),
+        "{}",
+        run.stages
+    );
+    assert_eq!(std::fs::read(bin.join("hyve-orbic")).unwrap(), before);
+}
+
+/// An install that fails, or that leaves a tool that is not the one asked
+/// for, ends `hyve dev` with the reason and the folder.
+#[cfg(unix)]
+#[test]
+fn an_install_that_does_not_give_the_tool_fails() {
+    let d = registry_workspace("0.1.0", None);
+    let bin = d.join("bin");
+
+    let run = hyve_installing(&d, &bin, &["dev"]);
+    let e = stderr(&run.output);
+    assert_eq!(run.output.status.code(), Some(1), "{e}");
+    assert!(
+        e.contains("error: no such package"),
+        "Cargo's own output: {e}"
+    );
+    assert!(
+        e.contains("could not install `orbic-cli` 0.1.0: `cargo install` failed"),
+        "{e}"
+    );
+    assert!(e.contains("`hyve dev --no-install`"), "{e}");
+    assert_eq!(run.stages, "");
+
+    telling_tool(&d.join("would-install"), "orbic", "0.0.1");
+    let run = hyve_installing(&d, &bin, &["dev"]);
+    let e = stderr(&run.output);
+    assert_eq!(run.output.status.code(), Some(1), "{e}");
+    assert!(
+        e.contains(&format!(
+            "`orbic-cli` 0.1.0 was installed into {}/orbic-cli-0.1.0, but `hyve-orbic` there is orbic 0.0.1, not 0.1.0",
+            run.tools.display()
+        )),
+        "{e}"
+    );
+    assert_eq!(run.stages, "");
+}
