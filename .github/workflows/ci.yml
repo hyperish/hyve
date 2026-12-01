@@ -32,6 +32,12 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Run tests
         run: cargo test --workspace --locked
+      # The Rust tests run `hyve` without a terminal, where it asks nothing.
+      # This one types at it in a pseudo-terminal.
+      - name: Answer hyve init's questions in a terminal
+        run: |
+          cargo build --locked -p hyve
+          python3 apps/hyve-cli/tests/terminal.py target/debug/hyve
       - uses: actions/setup-go@v5
         with:
           go-version: stable
