@@ -48,6 +48,10 @@ pub(crate) const PAGES: [Page; 7] = [
                 "--no-install",
                 "do not install missing tools; say what is missing",
             ),
+            (
+                "--verbose",
+                "show every line the build tools print, as they print it",
+            ),
         ],
         notes: &[
             "With no option it starts what the project has: the server, the page, the window.",

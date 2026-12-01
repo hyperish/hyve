@@ -95,7 +95,7 @@ fn help_and_version() {
         let o = hyve(&d, &args);
         assert!(o.status.success(), "{}", stderr(&o));
         let page = String::from_utf8_lossy(&o.stdout).into_owned();
-        for option in ["--web", "--native", "--no-install"] {
+        for option in ["--web", "--native", "--no-install", "--verbose"] {
             assert!(page.contains(option), "{option}: {page}");
         }
     }

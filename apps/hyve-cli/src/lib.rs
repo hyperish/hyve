@@ -18,6 +18,7 @@ mod help;
 mod init;
 mod ios;
 mod lint;
+mod screen;
 mod templates;
 mod term;
 mod update;
@@ -339,7 +340,9 @@ fn codegen(args: &[String]) -> Result<(), Fail> {
 }
 
 fn dev(args: &[String]) -> Result<(), Fail> {
-    const OPTIONS: [&str; 3] = ["--web", "--native", "--no-install"];
+    const OPTIONS: [&str; 4] = ["--web", "--native", "--no-install", "--verbose"];
+    /// The options that are for `hyve` and are not passed to the stages.
+    const OWN: [&str; 2] = ["--no-install", "--verbose"];
     for a in args {
         if !OPTIONS.contains(&a.as_str()) {
             return Err(unknown_option("dev", a, &OPTIONS));
@@ -349,12 +352,24 @@ fn dev(args: &[String]) -> Result<(), Fail> {
     // `--no-install` is for `hyve`; the stages learn it from their
     // environment.
     let install = !args.iter().any(|a| a == "--no-install");
+    let verbose = args.iter().any(|a| a == "--verbose");
     let flags: Vec<&str> = args
         .iter()
         .map(String::as_str)
-        .filter(|a| *a != "--no-install")
+        .filter(|a| !OWN.contains(a))
         .collect();
-    match ws.run_stage_together("dev", &flags, install)? {
+    // On a terminal `hyve` draws what the stages print; `--verbose` and a
+    // pipe get every line as the stages wrote it.
+    let screen = if verbose {
+        None
+    } else {
+        screen::Screen::start(&ws.name())
+    };
+    let ran = ws.run_stage_together("dev", &flags, install, screen.as_ref());
+    if let Some(screen) = screen {
+        screen.finish();
+    }
+    match ran? {
         0 => Err(Fail::Failed(
             "no framework in this workspace provides a `dev` stage".into(),
             Some(

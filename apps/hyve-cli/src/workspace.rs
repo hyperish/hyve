@@ -8,6 +8,7 @@ use hyve_core::Value;
 use hyve_serde::from_json;
 
 use crate::Fail;
+use crate::screen::Screen;
 
 /// Frameworks whose stages `hyve` calls through `hyve-<framework>`, in order.
 const FRAMEWORKS: [&str; 2] = ["orbic", "serge"];
@@ -275,7 +276,7 @@ impl Workspace {
         if !app.has_widgets {
             return Ok(None);
         }
-        let providers = self.tools_for("widgets", false)?;
+        let providers = self.tools_for("widgets", false, None)?;
         let [tool] = providers.as_slice() else {
             return Err(Fail::Failed(
                 "this app's widgets require a matching hyve-serge with widget generation".into(),
@@ -303,7 +304,7 @@ impl Workspace {
     /// Runs `stage` in every framework tool that provides it (orbic, then
     /// serge); returns how many ran it.
     pub(crate) fn run_stages(&self, stage: &str, args: &[&str]) -> Result<usize, Fail> {
-        let tools = self.tools_for(stage, false)?;
+        let tools = self.tools_for(stage, false, None)?;
         for tool in &tools {
             let exe = &tool.name;
             let status = self
@@ -335,21 +336,29 @@ impl Workspace {
         stage: &str,
         args: &[&str],
         install: bool,
+        screen: Option<&Screen>,
     ) -> Result<usize, Fail> {
         use std::time::{Duration, Instant};
-        let tools = self.tools_for(stage, install)?;
+        let tools = self.tools_for(stage, install, screen)?;
         let mut running = Vec::new();
         for tool in &tools {
             let exe = &tool.name;
-            match self
-                .stage(tool, install)
-                .arg(stage)
+            let mut cmd = self.stage(tool, install);
+            cmd.arg(stage)
                 .args(args)
                 .env("HYVE_STAGE_LIFELINE", "stdin")
-                .stdin(Stdio::piped())
-                .spawn()
-            {
-                Ok(child) => running.push((exe.clone(), child)),
+                .stdin(Stdio::piped());
+            if let Some(screen) = screen {
+                screen.pipe(&mut cmd);
+            }
+            match cmd.spawn() {
+                Ok(mut child) => {
+                    if let Some(screen) = screen {
+                        // `hyve-serge` is `serge` on the screen.
+                        screen.attach(exe.strip_prefix("hyve-").unwrap_or(exe), &mut child);
+                    }
+                    running.push((exe.clone(), child));
+                }
                 Err(e) => {
                     stop_all(&mut running);
                     return Err(Fail::Failed(format!("`{exe}` could not be run: {e}"), None));
@@ -403,6 +412,13 @@ impl Workspace {
         }
     }
 
+    /// What to call the workspace on the screen: its folder's name.
+    pub(crate) fn name(&self) -> String {
+        self.root
+            .file_name()
+            .map_or_else(|| "workspace".into(), |n| n.to_string_lossy().into_owned())
+    }
+
     /// A framework tool's command, run in the workspace root and told where
     /// the tools `hyve` keeps for itself are, and whether it may add to them.
     fn stage(&self, tool: &Tool, install: bool) -> Command {
@@ -425,7 +441,12 @@ impl Workspace {
     /// A tool is looked for on `PATH`, then in the folder `hyve` keeps for
     /// itself. With `install`, one that is in neither at the workspace's
     /// version is installed into that folder.
-    fn tools_for(&self, stage: &str, install: bool) -> Result<Vec<Tool>, Fail> {
+    fn tools_for(
+        &self,
+        stage: &str,
+        install: bool,
+        screen: Option<&Screen>,
+    ) -> Result<Vec<Tool>, Fail> {
         let mut tools = Vec::new();
         if self.frameworks.is_empty() {
             return Ok(tools);
@@ -464,11 +485,14 @@ impl Workspace {
                     (Some(root), Some(program), _) if install => {
                         let version = want.unwrap_or_default();
                         if let Listing::Stages { version: other, .. } = &on_path {
-                            eprintln!(
-                                "hyve: `{exe}` on PATH is {framework} {other}, and this workspace uses {framework} {version}"
+                            say(
+                                screen,
+                                &format!(
+                                    "`{exe}` on PATH is {framework} {other}, and this workspace uses {framework} {version}"
+                                ),
                             );
                         }
-                        install_into(&root, &format!("{framework}-cli"), version)?;
+                        install_into(&root, &format!("{framework}-cli"), version, screen)?;
                         let found = self.listing(&program);
                         if !fits(&found) {
                             return Err(Fail::Failed(
@@ -620,7 +644,12 @@ pub(crate) fn tools_dir() -> Option<PathBuf> {
 /// Installs `package` at exactly `version` from crates.io into `root`, with
 /// Cargo's own output. Only `hyve dev` does this, and not with
 /// `--no-install`.
-fn install_into(root: &Path, package: &str, version: &str) -> Result<(), Fail> {
+fn install_into(
+    root: &Path,
+    package: &str,
+    version: &str,
+    screen: Option<&Screen>,
+) -> Result<(), Fail> {
     let failed = |why: String| {
         Fail::Failed(
             format!("could not install `{package}` {version}: {why}"),
@@ -633,24 +662,59 @@ fn install_into(root: &Path, package: &str, version: &str) -> Result<(), Fail> {
         return Err(failed(format!("{} has no parent", root.display())));
     };
     std::fs::create_dir_all(parent).map_err(|e| failed(format!("{}: {e}", parent.display())))?;
-    eprintln!(
-        "hyve: installing {package} {version} into {} (only hyve uses it; `hyve dev --no-install` does not install)",
-        root.display()
-    );
-    let status = Command::new(cargo())
-        .args(["install", package, "--version"])
+    match screen {
+        // The screen has little room, and `hyve dev --help` has the option.
+        Some(screen) => screen.say(&format!(
+            "installing {package} {version}, once, into {}",
+            root.display()
+        )),
+        None => eprintln!(
+            "hyve: installing {package} {version} into {} (only hyve uses it; `hyve dev --no-install` does not install)",
+            root.display()
+        ),
+    }
+    let started = std::time::Instant::now();
+    let mut cmd = Command::new(cargo());
+    cmd.args(["install", package, "--version"])
         .arg(format!("={version}"))
         .args(["--locked", "--root"])
         .arg(root)
         .current_dir(parent)
         .env("PATH", path_with(&root.join("bin")))
-        .stdin(Stdio::null())
-        .status()
+        .stdin(Stdio::null());
+    if let Some(screen) = screen {
+        screen.pipe(&mut cmd);
+    }
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| failed(format!("could not run cargo: {e}")))?;
+    if let Some(screen) = screen {
+        screen.attach("hyve", &mut child);
+    }
+    let status = child
+        .wait()
         .map_err(|e| failed(format!("could not run cargo: {e}")))?;
     if status.success() {
+        // On the screen Cargo's own `Installed` line is progress and is
+        // gone by now.
+        if let Some(screen) = screen {
+            screen.say(&format!(
+                "installed {package} {version} in {}s",
+                started.elapsed().as_secs()
+            ));
+        }
         Ok(())
     } else {
         Err(failed("`cargo install` failed; its output is above".into()))
+    }
+}
+
+/// A line of `hyve`'s own: on the screen when there is one, otherwise on
+/// standard error as before.
+fn say(screen: Option<&Screen>, text: &str) {
+    match screen {
+        Some(screen) => screen.say(text),
+        None => eprintln!("hyve: {text}"),
     }
 }
 
