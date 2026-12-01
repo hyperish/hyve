@@ -8,10 +8,12 @@
 
 ```sh
 cargo install hyve      # 실행 파일 `hyve`를 설치합니다
-hyve init notes-app     # 풀스택 앱: serge UI와 orbic 백엔드
-cd notes-app
-hyve test
+hyve init               # 이름, 무엇을 만들지, UI가 도는 곳을 묻습니다
+cd my-app
+hyve dev                # 고른 것을 띄웁니다. 저장하면 다시 빌드합니다
 ```
+
+- `hyve init`은 0.1.2 다음 버전부터 묻습니다. 고르지 않은 것(서버, 데스크톱, iOS, Android)의 파일과 설정은 쓰지 않습니다. 스크립트에서는 옵션으로 같은 답을 줍니다: `hyve init notes-app --template fullstack --platforms web,desktop`. 터미널이 아닌 곳에서 옵션 없이 실행하면 기본값(풀스택 앱, 웹)으로 만들고 그렇게 했다고 알립니다. `hyve init --help`에 선택지가 있습니다.
 
 - `cargo install hyve`는 0.1.2부터 됩니다. 0.1.1은 실행 파일이 `hyve-cli` 패키지에 있어서 `cargo install hyve-cli`로 설치합니다. 그렇게 설치해 둔 곳에서는 `cargo uninstall hyve-cli`를 먼저 실행합니다.
 - `hyve dev`는 프레임워크의 도구(`hyve-orbic`, `hyve-serge`)를 부릅니다. 0.1.2부터는 처음 실행할 때 없는 도구를 직접 설치합니다. 대상은 `orbic-cli`, `serge-cli`, 그리고 웹 빌드에 필요한 Rust 타깃 `wasm32-unknown-unknown`과 `wasm-bindgen-cli`입니다. 소스에서 컴파일하므로 그 실행은 몇 분 걸립니다. 설치 위치는 Cargo 홈(`~/.cargo`)의 `hyve-tools`이고 PATH에는 두지 않습니다. 직접 설치해 둔 도구는 바꾸지 않습니다. `hyve dev --no-install`은 설치하지 않고 무엇이 없는지 알립니다. 생성된 프로젝트의 README에 직접 설치하는 명령이 있습니다.

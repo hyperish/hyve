@@ -62,6 +62,8 @@ regex = "=1.13.2"
 syn = { version = "2.0.119", features = ["full"] }
 tokio = { version = "1.47", default-features = false }
 trybuild = "1.0.110"
+# Colour, key input and the Windows console for the `hyve` command.
+console = { version = "=0.16.6", default-features = false, features = ["std"] }
 tempfile = "=3.27.0"
 
 [workspace.lints.rust]

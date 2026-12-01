@@ -1,22 +1,47 @@
 # {{name}}
 
-A serge app made by `hyve init --template serge-app`.
+A serge app made by `hyve init`: one UI ({{platforms}}).
 
 ```sh
-hyve dev --web      # the browser build at http://127.0.0.1:8080/, reloaded on save
-hyve dev --native   # the desktop window
-hyve build          # the optimized web bundle and desktop binary
+hyve dev      # everything below, rebuilt and reloaded when you save
+hyve build    # the optimized build
 ```
 
-The first `hyve dev` installs the tools it lacks: `serge-cli` {{serge}}, and
-for the browser build the Rust target `wasm32-unknown-unknown` and
-`wasm-bindgen-cli` {{wasm_bindgen}}. They are compiled from source, so that
-run takes a few minutes. They go into `hyve-tools` in Cargo's home
-(`~/.cargo`), not onto your `PATH`, and tools you installed yourself are
-left as they are.
+`hyve dev` starts:
 
-`hyve dev --no-install` installs nothing and says what is missing. The
-commands to install them yourself are
-`cargo install serge-cli --version ={{serge}}`,
-`rustup target add wasm32-unknown-unknown` and
-`cargo install wasm-bindgen-cli --version ={{wasm_bindgen}}`.
+{{#web}}
+- the page at http://127.0.0.1:8080/ (`hyve dev --web`: only this)
+{{/web}}
+{{#desktop}}
+- the desktop window (`hyve dev --native`: only this)
+{{/desktop}}
+{{#ios}}
+
+`hyve build --format ios-sim` builds the app for the iOS simulator with the
+Xcode project in `ios/`. It needs a Mac with Xcode.
+{{/ios}}
+{{#android}}
+
+`hyve build --format apk` builds the Android package. It needs the Android
+SDK and NDK.
+{{/android}}
+
+To run the UI somewhere else later, make a second project beside this one
+with `hyve init --platforms <all you want>` and copy over what differs:
+the platform sections of `Cargo.toml`, `src/main.rs`, and `ios/`.
+
+## Tools
+
+The first `hyve dev` installs the tools it lacks. They are compiled from
+source, so that run takes a few minutes, once. They go into `hyve-tools` in
+Cargo's home (`~/.cargo`), not onto your `PATH`, and tools you installed
+yourself are left as they are. `hyve dev --no-install` installs nothing and
+says what is missing. To install them yourself:
+
+```sh
+cargo install serge-cli --version ={{serge}}
+{{#web}}
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version ={{wasm_bindgen}}
+{{/web}}
+```
