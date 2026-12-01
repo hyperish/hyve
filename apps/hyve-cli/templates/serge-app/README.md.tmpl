@@ -8,6 +8,15 @@ hyve dev --native   # the desktop window
 hyve build          # the optimized web bundle and desktop binary
 ```
 
-`hyve dev` runs serge's tool, `hyve-serge`: `cargo install serge-cli --version ={{serge}}`.
-The browser build also needs `rustup target add wasm32-unknown-unknown` and
+The first `hyve dev` installs the tools it lacks: `serge-cli` {{serge}}, and
+for the browser build the Rust target `wasm32-unknown-unknown` and
+`wasm-bindgen-cli` {{wasm_bindgen}}. They are compiled from source, so that
+run takes a few minutes. They go into `hyve-tools` in Cargo's home
+(`~/.cargo`), not onto your `PATH`, and tools you installed yourself are
+left as they are.
+
+`hyve dev --no-install` installs nothing and says what is missing. The
+commands to install them yourself are
+`cargo install serge-cli --version ={{serge}}`,
+`rustup target add wasm32-unknown-unknown` and
 `cargo install wasm-bindgen-cli --version ={{wasm_bindgen}}`.

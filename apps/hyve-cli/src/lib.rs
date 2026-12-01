@@ -444,6 +444,9 @@ fn init(args: &[String]) -> Result<(), Fail> {
             "next: {into}hyve dev --web   (the page and its backend; without --web, the desktop window too)"
         ),
     }
+    println!(
+        "      the first `hyve dev` installs the tools it lacks, which takes a few minutes; README.md says which, and `--no-install` turns it off"
+    );
     Ok(())
 }
 
