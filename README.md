@@ -14,7 +14,7 @@ hyve test
 ```
 
 - `cargo install hyve`는 0.1.2부터 됩니다. 0.1.1은 실행 파일이 `hyve-cli` 패키지에 있어서 `cargo install hyve-cli`로 설치합니다. 그렇게 설치해 둔 곳에서는 `cargo uninstall hyve-cli`를 먼저 실행합니다.
-- `hyve dev`는 프레임워크의 도구(`hyve-orbic`, `hyve-serge`)를 부릅니다. 없으면 설치 명령을 알려 주고 멈춥니다. 생성된 프로젝트의 README에 그 버전에 맞는 설치 명령이 있습니다.
+- `hyve dev`는 프레임워크의 도구(`hyve-orbic`, `hyve-serge`)를 부릅니다. 0.1.2부터는 처음 실행할 때 없는 도구를 직접 설치합니다. 대상은 `orbic-cli`, `serge-cli`, 그리고 웹 빌드에 필요한 Rust 타깃 `wasm32-unknown-unknown`과 `wasm-bindgen-cli`입니다. 소스에서 컴파일하므로 그 실행은 몇 분 걸립니다. 설치 위치는 Cargo 홈(`~/.cargo`)의 `hyve-tools`이고 PATH에는 두지 않습니다. 직접 설치해 둔 도구는 바꾸지 않습니다. `hyve dev --no-install`은 설치하지 않고 무엇이 없는지 알립니다. 생성된 프로젝트의 README에 직접 설치하는 명령이 있습니다.
 - 기존 크레이트에서 라이브러리로만 쓸 때는 `cargo add hyve --no-default-features`로 추가합니다. 기본 피처 `cli`는 위 실행 파일을 위한 것이라, 켜 두면 명령의 의존성까지 컴파일합니다.
 
 ```rust
