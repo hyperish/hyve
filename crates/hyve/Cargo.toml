@@ -12,6 +12,11 @@ keywords = ["hyperish", "framework", "model", "reactive", "validation"]
 categories = ["development-tools", "encoding", "web-programming"]
 
 [features]
+default = ["cli"]
+## The `hyve` command, which `cargo install hyve` installs. A package that
+## uses hyve as a library leaves it out with `default-features = false`, or it
+## compiles what the command depends on.
+cli = ["dep:hyve-cli"]
 ## Signed delta updates for native applications.
 update = ["dep:hyve-update"]
 ## Same-user Unix sockets or Windows named pipes for local RPC.
@@ -21,6 +26,17 @@ shm = ["hyve-core/shm"]
 ## Runtime for `#[hyve::test]` (native only). Enable it for tests:
 ## `[dev-dependencies] hyve = { version = "…", features = ["test"] }`.
 test = ["dep:tokio"]
+
+[[bin]]
+name = "hyve"
+path = "src/main.rs"
+required-features = ["cli"]
+# The library documents under the same name.
+doc = false
+
+[[test]]
+name = "cli"
+required-features = ["cli"]
 
 [dependencies]
 hyve-api.workspace = true
@@ -35,6 +51,7 @@ hyve-trace.workspace = true
 hyve-validate.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+hyve-cli = { workspace = true, optional = true }
 hyve-update = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["rt", "time"] }
 

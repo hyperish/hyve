@@ -12,12 +12,12 @@ default = ["server"]
 server = []
 
 [dependencies]
-hyve = "={{hyve}}"
+hyve = { version = "={{hyve}}", default-features = false }
 orbic = "={{orbic}}"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal"] }
 
 [dev-dependencies]
-hyve = { version = "={{hyve}}", features = ["test"] }
+hyve = { version = "={{hyve}}", default-features = false, features = ["test"] }
 
 # `hyve dev` builds and runs this server, gives it a local database, and
 # restarts it when a source changes.

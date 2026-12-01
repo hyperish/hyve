@@ -111,12 +111,33 @@ mod tests {
         let manifest = &files.iter().find(|(p, _)| p == "Cargo.toml").unwrap().1;
         assert!(manifest.contains("name = \"my-app\""), "{manifest}");
         assert!(
-            manifest.contains(&format!("hyve = \"={HYVE}\"")),
+            manifest.contains(&format!(
+                "hyve = {{ version = \"={HYVE}\", default-features = false }}"
+            )),
             "{manifest}"
         );
         let main = &files.iter().find(|(p, _)| p == "src/main.rs").unwrap().1;
         assert!(main.contains("my_app::app(db, cache)"), "{main}");
         assert!(files.iter().any(|(p, _)| p == ".gitignore"));
+    }
+
+    /// The `hyve` package turns its command on by default so that `cargo
+    /// install hyve` works. An app that left the default on would compile
+    /// what the command depends on.
+    #[test]
+    fn no_template_builds_the_command_into_the_app() {
+        for t in TEMPLATES {
+            let files = render(t, "my-app");
+            let manifest = &files.iter().find(|(p, _)| p == "Cargo.toml").unwrap().1;
+            let lines: Vec<&str> = manifest
+                .lines()
+                .filter(|line| line.starts_with("hyve = "))
+                .collect();
+            assert!(!lines.is_empty(), "{t}: {manifest}");
+            for line in lines {
+                assert!(line.contains("default-features = false"), "{t}: {line}");
+            }
+        }
     }
 
     #[test]

@@ -1,6 +1,11 @@
 //! The CLI common contract (`docs/01-dx-and-dsl.md` §2), against throwaway
 //! workspaces. Nested `cargo` runs are offline and use their own target
 //! directory.
+//!
+//! The executable under test is this package's own: `cargo install hyve`
+//! installs it.
+
+#![cfg(not(target_arch = "wasm32"))]
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

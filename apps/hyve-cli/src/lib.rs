@@ -1,4 +1,9 @@
-//! `hyve` — the Hyperish workflow on top of Cargo (`docs/01-dx-and-dsl.md` §2).
+//! The implementation of the `hyve` command — the Hyperish workflow on top
+//! of Cargo (`docs/01-dx-and-dsl.md` §2).
+//!
+//! Install the command with `cargo install hyve`: the `hyve` package has the
+//! executable and calls [`run`]. This crate is the library behind it, so the
+//! command's dependencies stay out of builds that use `hyve` as a library.
 //!
 //! Runs `test`, `lint` and `build` on the enclosing Cargo workspace, runs
 //! the frameworks' stages (`hyve-orbic`, `hyve-serge`) for `codegen`,
@@ -89,7 +94,9 @@ impl Fail {
     }
 }
 
-fn main() -> ExitCode {
+/// Runs the `hyve` command on the process's arguments and returns its exit
+/// code.
+pub fn run() -> ExitCode {
     let args: Vec<String> = match std::env::args_os()
         .skip(1)
         .map(OsString::into_string)
@@ -98,13 +105,13 @@ fn main() -> ExitCode {
         Ok(args) => args,
         Err(_) => return Fail::Usage("arguments must be valid UTF-8".into(), None).report(),
     };
-    match run(&args) {
+    match command(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(f) => f.report(),
     }
 }
 
-fn run(args: &[String]) -> Result<(), Fail> {
+fn command(args: &[String]) -> Result<(), Fail> {
     let Some((command, rest)) = args.split_first() else {
         eprintln!("{USAGE}");
         return Err(Fail::Usage("missing command".into(), None));

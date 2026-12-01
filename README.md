@@ -4,6 +4,19 @@
 
 > **포지셔닝: 기존 Rust / Cargo 생태계가 Node.js라면, `hyve`는 Bun입니다.**
 
+## 시작하기
+
+```sh
+cargo install hyve      # 실행 파일 `hyve`를 설치합니다
+hyve init notes-app     # 풀스택 앱: serge UI와 orbic 백엔드
+cd notes-app
+hyve test
+```
+
+- `cargo install hyve`는 0.1.2부터 됩니다. 0.1.1은 실행 파일이 `hyve-cli` 패키지에 있어서 `cargo install hyve-cli`로 설치합니다. 그렇게 설치해 둔 곳에서는 `cargo uninstall hyve-cli`를 먼저 실행합니다.
+- `hyve dev`는 프레임워크의 도구(`hyve-orbic`, `hyve-serge`)를 부릅니다. 없으면 설치 명령을 알려 주고 멈춥니다. 생성된 프로젝트의 README에 그 버전에 맞는 설치 명령이 있습니다.
+- 기존 크레이트에서 라이브러리로만 쓸 때는 `cargo add hyve --no-default-features`로 추가합니다. 기본 피처 `cli`는 위 실행 파일을 위한 것이라, 켜 두면 명령의 의존성까지 컴파일합니다.
+
 ```rust
 use hyve::prelude::*;
 

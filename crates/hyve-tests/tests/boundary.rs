@@ -51,6 +51,25 @@ fn lock_graph() -> BTreeMap<String, Vec<String>> {
     graph
 }
 
+/// A Cargo manifest without its `[[bin]]`-style sections. They declare build
+/// targets, not dependencies, and the `hyve.toml` grammar this test reads
+/// manifests with has no arrays of tables.
+fn without_target_lists(manifest: &str) -> String {
+    let mut kept = String::new();
+    let mut skipping = false;
+    for line in manifest.lines() {
+        let line_start = line.trim_start();
+        if line_start.starts_with('[') {
+            skipping = line_start.starts_with("[[");
+        }
+        if !skipping {
+            kept.push_str(line);
+            kept.push('\n');
+        }
+    }
+    kept
+}
+
 /// Normal dependencies (all targets) of a workspace member, or `None` if
 /// `name` is not one.
 fn member_deps(name: &str) -> Option<Vec<String>> {
@@ -58,7 +77,7 @@ fn member_deps(name: &str) -> Option<Vec<String>> {
         .iter()
         .map(|d| root().join(d).join(name).join("Cargo.toml"))
         .find(|p| p.is_file())?;
-    let text = std::fs::read_to_string(&path).unwrap();
+    let text = without_target_lists(&std::fs::read_to_string(&path).unwrap());
     let manifest =
         parse_toml(&text).unwrap_or_else(|d| panic!("{}: {}", path.display(), d.summary()));
     let mut out = Vec::new();
@@ -141,6 +160,9 @@ fn the_check_sees_real_dependencies() {
     // The facade's optional, native-only test runtime is found, so a core
     // crate depending on it would be too.
     assert!(reachable("hyve", &lock).contains_key("tokio"));
+    // So is the command's, which is why a library leaves the `cli` feature
+    // out and no core crate may depend on the facade.
+    assert!(reachable("hyve", &lock).contains_key("hyve-cli"));
     // Dev-dependencies of members do not count.
     assert!(!reachable("hyve-state", &lock).contains_key("wasm-bindgen-test"));
 }

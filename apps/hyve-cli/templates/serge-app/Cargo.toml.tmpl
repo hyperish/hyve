@@ -9,7 +9,7 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-hyve = "={{hyve}}"
+hyve = { version = "={{hyve}}", default-features = false }
 serge = "={{serge}}"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
