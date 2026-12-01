@@ -12,6 +12,49 @@ use crate::Fail;
 /// Frameworks whose stages `hyve` calls through `hyve-<framework>`, in order.
 const FRAMEWORKS: [&str; 2] = ["orbic", "serge"];
 
+/// How `Cargo.lock` names a package that comes from crates.io.
+const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
+
+/// A framework as `Cargo.lock` has it.
+struct Locked {
+    name: String,
+    version: String,
+    from_crates_io: bool,
+}
+
+/// A framework's stage program.
+pub(crate) struct Tool {
+    /// `hyve-<framework>`.
+    name: String,
+    /// What to run: that name, for `PATH` to resolve, or the file in the
+    /// folder `hyve` keeps for itself.
+    program: PathBuf,
+}
+
+/// What asking a stage program for its stages gave.
+enum Listing {
+    Missing(std::io::Error),
+    Failed,
+    Stages {
+        /// The framework version the program was built for.
+        version: String,
+        stages: Vec<String>,
+    },
+}
+
+impl Listing {
+    /// Why this is not a `framework` tool at `version`, after "`<exe>` there".
+    fn problem(&self, framework: &str, version: &str) -> String {
+        match self {
+            Listing::Missing(e) => format!("could not be run: {e}"),
+            Listing::Failed => "did not list its stages".into(),
+            Listing::Stages { version: other, .. } => {
+                format!("is {framework} {other}, not {version}")
+            }
+        }
+    }
+}
+
 pub(crate) struct MobileApp {
     has_widgets: bool,
     platform: &'static str,
@@ -232,16 +275,16 @@ impl Workspace {
         if !app.has_widgets {
             return Ok(None);
         }
-        let providers = self.tools_for("widgets")?;
+        let providers = self.tools_for("widgets", false)?;
         let [tool] = providers.as_slice() else {
             return Err(Fail::Failed(
                 "this app's widgets require a matching hyve-serge with widget generation".into(),
                 None,
             ));
         };
-        let out = Command::new(tool)
+        let out = self
+            .stage(tool, false)
             .args(["widgets", "-p", &app.name])
-            .current_dir(&self.root)
             .stderr(Stdio::inherit())
             .output()
             .map_err(|e| Fail::Failed(e.to_string(), None))?;
@@ -260,12 +303,13 @@ impl Workspace {
     /// Runs `stage` in every framework tool that provides it (orbic, then
     /// serge); returns how many ran it.
     pub(crate) fn run_stages(&self, stage: &str, args: &[&str]) -> Result<usize, Fail> {
-        let tools = self.tools_for(stage)?;
-        for exe in &tools {
-            let status = Command::new(exe)
+        let tools = self.tools_for(stage, false)?;
+        for tool in &tools {
+            let exe = &tool.name;
+            let status = self
+                .stage(tool, false)
                 .arg(stage)
                 .args(args)
-                .current_dir(&self.root)
                 .status()
                 .map_err(|e| Fail::Failed(format!("`{exe}` could not be run: {e}"), None))?;
             if !status.success() {
@@ -282,15 +326,25 @@ impl Workspace {
     /// started and exits. When any tool ends (a window closed, a failure),
     /// the development session ends: `hyve` stops the others and ends with that
     /// tool's exit code. Returns how many ran.
-    pub(crate) fn run_stage_together(&self, stage: &str, args: &[&str]) -> Result<usize, Fail> {
+    ///
+    /// With `install`, a framework tool that is missing is installed first,
+    /// and the tools are told they may install what they lack themselves
+    /// (`docs/01-dx-and-dsl.md` §2, 없는 도구의 설치).
+    pub(crate) fn run_stage_together(
+        &self,
+        stage: &str,
+        args: &[&str],
+        install: bool,
+    ) -> Result<usize, Fail> {
         use std::time::{Duration, Instant};
-        let tools = self.tools_for(stage)?;
+        let tools = self.tools_for(stage, install)?;
         let mut running = Vec::new();
-        for exe in &tools {
-            match Command::new(exe)
+        for tool in &tools {
+            let exe = &tool.name;
+            match self
+                .stage(tool, install)
                 .arg(stage)
                 .args(args)
-                .current_dir(&self.root)
                 .env("HYVE_STAGE_LIFELINE", "stdin")
                 .stdin(Stdio::piped())
                 .spawn()
@@ -349,9 +403,29 @@ impl Workspace {
         }
     }
 
+    /// A framework tool's command, run in the workspace root and told where
+    /// the tools `hyve` keeps for itself are, and whether it may add to them.
+    fn stage(&self, tool: &Tool, install: bool) -> Command {
+        let mut cmd = Command::new(&tool.program);
+        cmd.current_dir(&self.root);
+        cmd.env_remove("HYVE_TOOLS")
+            .env_remove("HYVE_TOOLS_INSTALL");
+        if let Some(dir) = tools_dir() {
+            cmd.env("HYVE_TOOLS", dir);
+            if install {
+                cmd.env("HYVE_TOOLS_INSTALL", "1");
+            }
+        }
+        cmd
+    }
+
     /// The framework tools that provide `stage` (orbic, then serge), after
     /// checking each one's version against the workspace's `Cargo.lock`.
-    fn tools_for(&self, stage: &str) -> Result<Vec<String>, Fail> {
+    ///
+    /// A tool is looked for on `PATH`, then in the folder `hyve` keeps for
+    /// itself. With `install`, one that is in neither at the workspace's
+    /// version is installed into that folder.
+    fn tools_for(&self, stage: &str, install: bool) -> Result<Vec<Tool>, Fail> {
         let mut tools = Vec::new();
         if self.frameworks.is_empty() {
             return Ok(tools);
@@ -359,44 +433,80 @@ impl Workspace {
         let locked = self.locked_versions()?;
         for framework in &self.frameworks {
             let exe = format!("hyve-{framework}");
-            let want = locked
-                .iter()
-                .find(|(n, _)| n == framework)
-                .map(|(_, v)| v.as_str());
-            let install = format!(
+            let locked = locked.iter().find(|l| l.name == *framework);
+            let want = locked.map(|l| l.version.as_str());
+            let hint = format!(
                 "install it: `cargo install {framework}-cli{}`",
                 want.map(|v| format!(" --version ={v}")).unwrap_or_default()
             );
-            let out = Command::new(&exe)
-                .arg("stages")
-                .current_dir(&self.root)
-                .output()
-                .map_err(|e| {
-                    Fail::Failed(
-                        format!("`{exe}` could not be run: {e}"),
-                        Some(install.clone()),
-                    )
-                })?;
-            if !out.status.success() {
-                return Err(Fail::Failed(
-                    format!("`{exe} stages` failed"),
-                    Some(install),
-                ));
-            }
-            let text = String::from_utf8_lossy(&out.stdout);
-            let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
-            let version = lines.next().unwrap_or_default().to_owned();
-            if let Some(want) = want.filter(|w| *w != version) {
-                return Err(Fail::Failed(
-                    format!(
-                        "`{exe}` is {framework} {version}, but this workspace uses {framework} {want}"
-                    ),
-                    Some(install),
-                ));
-            }
-            if lines.clone().any(|l| l == stage) {
-                tools.push(exe);
-            } else if stage == "dev" && lines.any(|l| l == "preview") {
+            let on_path = self.listing(Path::new(&exe));
+            let fits = |found: &Listing| match (found, want) {
+                (Listing::Stages { version, .. }, Some(want)) => version == want,
+                (Listing::Stages { .. }, None) => true,
+                _ => false,
+            };
+            let (program, listing) = if fits(&on_path) {
+                (PathBuf::from(&exe), on_path)
+            } else {
+                // Only a framework from crates.io has a tool that `cargo
+                // install` gives at the same version.
+                let kept = locked
+                    .filter(|l| l.from_crates_io)
+                    .zip(tools_dir())
+                    .map(|(l, dir)| dir.join(format!("{framework}-cli-{}", l.version)));
+                let kept_program = kept.as_ref().map(|root| {
+                    root.join("bin")
+                        .join(format!("{exe}{}", std::env::consts::EXE_SUFFIX))
+                });
+                let in_folder = kept_program.as_deref().map(|program| self.listing(program));
+                match (kept, kept_program, in_folder) {
+                    (_, Some(program), Some(found)) if fits(&found) => (program, found),
+                    (Some(root), Some(program), _) if install => {
+                        let version = want.unwrap_or_default();
+                        if let Listing::Stages { version: other, .. } = &on_path {
+                            eprintln!(
+                                "hyve: `{exe}` on PATH is {framework} {other}, and this workspace uses {framework} {version}"
+                            );
+                        }
+                        install_into(&root, &format!("{framework}-cli"), version)?;
+                        let found = self.listing(&program);
+                        if !fits(&found) {
+                            return Err(Fail::Failed(
+                                format!(
+                                    "`{framework}-cli` {version} was installed into {}, but `{exe}` there {}",
+                                    root.display(),
+                                    found.problem(framework, version)
+                                ),
+                                None,
+                            ));
+                        }
+                        (program, found)
+                    }
+                    _ => {
+                        return Err(match on_path {
+                            Listing::Missing(e) => {
+                                Fail::Failed(format!("`{exe}` could not be run: {e}"), Some(hint))
+                            }
+                            Listing::Failed => {
+                                Fail::Failed(format!("`{exe} stages` failed"), Some(hint))
+                            }
+                            Listing::Stages { version, .. } => Fail::Failed(
+                                format!(
+                                    "`{exe}` is {framework} {version}, but this workspace uses {framework} {}",
+                                    want.unwrap_or_default()
+                                ),
+                                Some(hint),
+                            ),
+                        });
+                    }
+                }
+            };
+            let Listing::Stages { stages, .. } = listing else {
+                unreachable!("a listing that fits has stages");
+            };
+            if stages.iter().any(|l| l == stage) {
+                tools.push(Tool { name: exe, program });
+            } else if stage == "dev" && stages.iter().any(|l| l == "preview") {
                 return Err(Fail::Failed(
                     format!("`{exe}` still advertises the old `preview` stage"),
                     Some(format!(
@@ -408,9 +518,30 @@ impl Workspace {
         Ok(tools)
     }
 
+    /// What `<program> stages` says.
+    fn listing(&self, program: &Path) -> Listing {
+        let out = match Command::new(program)
+            .arg("stages")
+            .current_dir(&self.root)
+            .output()
+        {
+            Ok(out) => out,
+            Err(e) => return Listing::Missing(e),
+        };
+        if !out.status.success() {
+            return Listing::Failed;
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+        Listing::Stages {
+            version: lines.next().unwrap_or_default().to_owned(),
+            stages: lines.map(str::to_owned).collect(),
+        }
+    }
+
     /// `(name, version)` of the frameworks in `Cargo.lock` (written by a full
     /// `cargo metadata` when missing).
-    fn locked_versions(&self) -> Result<Vec<(String, String)>, Fail> {
+    fn locked_versions(&self) -> Result<Vec<Locked>, Fail> {
         let lock = self.root.join("Cargo.lock");
         if !lock.exists() {
             let out = self
@@ -437,7 +568,11 @@ impl Workspace {
             };
             if let (Some(name), Some(version)) = (field("name"), field("version")) {
                 if FRAMEWORKS.contains(&name.as_str()) {
-                    found.push((name, version));
+                    found.push(Locked {
+                        name,
+                        version,
+                        from_crates_io: field("source").as_deref() == Some(CRATES_IO),
+                    });
                 }
             }
         }
@@ -465,6 +600,57 @@ fn declared_server_features(package: &Value) -> Option<(PathBuf, Vec<String>)> {
         .collect();
     let dir = Path::new(manifest).parent()?;
     (!features.is_empty()).then(|| (dir.to_owned(), features))
+}
+
+/// The folder for tools `hyve` installs for its own use, one folder per
+/// package and version: `hyve-tools` in Cargo's home. Nothing in it is on
+/// `PATH`, so a tool the user installed is never replaced.
+pub(crate) fn tools_dir() -> Option<PathBuf> {
+    let home = match std::env::var_os("CARGO_HOME").filter(|home| !home.is_empty()) {
+        Some(home) => std::path::absolute(home).ok()?,
+        None => {
+            let user = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+            let user = std::env::var_os(user).filter(|home| !home.is_empty())?;
+            Path::new(&user).join(".cargo")
+        }
+    };
+    Some(home.join("hyve-tools"))
+}
+
+/// Installs `package` at exactly `version` from crates.io into `root`, with
+/// Cargo's own output. Only `hyve dev` does this, and not with
+/// `--no-install`.
+fn install_into(root: &Path, package: &str, version: &str) -> Result<(), Fail> {
+    let failed = |why: String| {
+        Fail::Failed(
+            format!("could not install `{package}` {version}: {why}"),
+            Some("`hyve dev --no-install` does not install anything".into()),
+        )
+    };
+    // Outside the workspace, so that its Cargo configuration and toolchain
+    // file do not shape a tool that other workspaces share.
+    let Some(parent) = root.parent() else {
+        return Err(failed(format!("{} has no parent", root.display())));
+    };
+    std::fs::create_dir_all(parent).map_err(|e| failed(format!("{}: {e}", parent.display())))?;
+    eprintln!(
+        "hyve: installing {package} {version} into {} (only hyve uses it; `hyve dev --no-install` does not install)",
+        root.display()
+    );
+    let status = Command::new(cargo())
+        .args(["install", package, "--version"])
+        .arg(format!("={version}"))
+        .args(["--locked", "--root"])
+        .arg(root)
+        .current_dir(parent)
+        .stdin(Stdio::null())
+        .status()
+        .map_err(|e| failed(format!("could not run cargo: {e}")))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(failed("`cargo install` failed; its output is above".into()))
+    }
 }
 
 /// The `cargo` that runs `hyve`'s commands: `$CARGO` when set (inside a

@@ -49,8 +49,9 @@ Commands:
   codegen [--check]   run the frameworks' code generation stages
   init [--template fullstack|serge-app|orbic-service] [--force] [<path>]
                       create a project from a template (default fullstack)
-  dev [--web] [--native]
-                      start the local development environment (Ctrl-C stops all)
+  dev [--web] [--native] [--no-install]
+                      start the local development environment (Ctrl-C stops all);
+                      installs the tools it lacks unless --no-install
   lint                check formatting, Clippy, framework stages and configured API compatibility
   lint --schema <baseline> <current>  compare two local OpenAPI documents
   lint --expand [cargo expand options]  print expanded Rust for the current package
@@ -447,14 +448,22 @@ fn init(args: &[String]) -> Result<(), Fail> {
 }
 
 fn dev(args: &[String]) -> Result<(), Fail> {
+    const OPTIONS: [&str; 3] = ["--web", "--native", "--no-install"];
     for a in args {
-        if a != "--web" && a != "--native" {
-            return Err(unknown_option("dev", a, &["--web", "--native"]));
+        if !OPTIONS.contains(&a.as_str()) {
+            return Err(unknown_option("dev", a, &OPTIONS));
         }
     }
     let ws = Workspace::find()?;
-    let flags: Vec<&str> = args.iter().map(String::as_str).collect();
-    match ws.run_stage_together("dev", &flags)? {
+    // `--no-install` is for `hyve`; the stages learn it from their
+    // environment.
+    let install = !args.iter().any(|a| a == "--no-install");
+    let flags: Vec<&str> = args
+        .iter()
+        .map(String::as_str)
+        .filter(|a| *a != "--no-install")
+        .collect();
+    match ws.run_stage_together("dev", &flags, install)? {
         0 => Err(Fail::Failed(
             "no framework in this workspace provides a `dev` stage".into(),
             Some(
