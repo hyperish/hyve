@@ -39,7 +39,7 @@ jobs:
       - name: Compare compatible and breaking API changes using the actual schema export
         run: |
           GOBIN="$RUNNER_TEMP" go install github.com/oasdiff/oasdiff@v1.41.0
-          HYVE_OASDIFF="$RUNNER_TEMP/oasdiff" cargo test --locked -p hyve-cli --test cli lint_compares_a_fresh_export_against_the_released_api -- --ignored --exact
+          HYVE_OASDIFF="$RUNNER_TEMP/oasdiff" cargo test --locked -p hyve --test cli lint_compares_a_fresh_export_against_the_released_api -- --ignored --exact
       - name: Lint and test shared memory across processes
         run: |
           cargo clippy -p hyve-core --all-targets --features shm --locked -- -D warnings
@@ -50,6 +50,15 @@ jobs:
         run: |
           cargo clippy -p hyve-tests -p hyve-tests-indirect --all-targets --features hyve-tests/server,hyve-tests-indirect/server --locked -- -D warnings
           cargo test -p hyve-tests -p hyve-tests-indirect --features hyve-tests/server,hyve-tests-indirect/server --locked
+      # docs/01-dx-and-dsl.md §2, 설치: the package named `hyve` installs the
+      # command, with no options, and `hyve init` works right after.
+      - name: Install the hyve package and create a project with it
+        run: |
+          cargo install --debug --locked --path crates/hyve --root "$RUNNER_TEMP/installed"
+          cd "$RUNNER_TEMP"
+          installed/bin/hyve --version
+          installed/bin/hyve init first-app
+          test -f first-app/Cargo.toml
       # Every public crate packages and builds from its package alone
       # (docs/05-implementation-plan.md §3, 배포 가능성).
       - name: Package the public crates
@@ -76,7 +85,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo install cargo-packager --version 0.11.8 --locked
-      - run: cargo build --locked -p hyve-cli
+      - run: cargo build --locked -p hyve
       - name: Sign, install and verify both packages with a disposable runner identity
         shell: pwsh
         timeout-minutes: 8
@@ -128,7 +137,7 @@ jobs:
           SOURCE: ${{ matrix.source }}
           CARGO_TARGET_DIR: ${{ github.workspace }}/hyve/target
         run: |
-          cargo build --manifest-path hyve/Cargo.toml --locked -p hyve-cli
+          cargo build --manifest-path hyve/Cargo.toml --locked -p hyve
           export PATH="$CARGO_TARGET_DIR/debug:$PATH"
           hyve init notes-app
           if [[ "$SOURCE" == siblings ]]; then
@@ -142,6 +151,13 @@ jobs:
           fi
           cd notes-app
           hyve test | tee "$RUNNER_TEMP/notes-test.log"
+          # The app uses hyve as a library. The command, which `cargo install
+          # hyve` builds by default, must stay out of the app's build.
+          grep -Fxq 'name = "hyve"' Cargo.lock
+          if grep -Fxq 'name = "hyve-cli"' Cargo.lock; then
+            echo "the generated app builds the hyve command" >&2
+            exit 1
+          fi
           for test in creating_a_note_persists_its_id_and_body invalid_notes_are_rejected_without_writing_a_row notes_are_created_and_listed; do
             grep -Fx "test $test ... ok" "$RUNNER_TEMP/notes-test.log"
           done
@@ -183,7 +199,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;27.2.12479018' 'platforms;android-35' 'build-tools;35.0.0'
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           cargo install cargo-apk --version 0.10.0 --locked
-          cargo build --locked --manifest-path hyve/Cargo.toml -p hyve-cli
+          cargo build --locked --manifest-path hyve/Cargo.toml -p hyve
           cargo build --locked --manifest-path orbic/Cargo.toml -p orbic-cli
           cargo build --locked --manifest-path serge/Cargo.toml -p serge-cli
       - name: Package the playground and verify the release manifest and signatures
@@ -244,7 +260,7 @@ jobs:
             arm64) rustup target add aarch64-apple-ios-sim ;;
             x86_64) rustup target add x86_64-apple-ios ;;
           esac
-          cargo build --manifest-path hyve/Cargo.toml --locked -p hyve-cli
+          cargo build --manifest-path hyve/Cargo.toml --locked -p hyve
           cargo build --manifest-path serge/Cargo.toml --locked -p serge-cli
       - name: Build and run a freshly generated simulator app
         run: |
