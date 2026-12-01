@@ -643,6 +643,7 @@ fn install_into(root: &Path, package: &str, version: &str) -> Result<(), Fail> {
         .args(["--locked", "--root"])
         .arg(root)
         .current_dir(parent)
+        .env("PATH", path_with(&root.join("bin")))
         .stdin(Stdio::null())
         .status()
         .map_err(|e| failed(format!("could not run cargo: {e}")))?;
@@ -651,6 +652,15 @@ fn install_into(root: &Path, package: &str, version: &str) -> Result<(), Fail> {
     } else {
         Err(failed("`cargo install` failed; its output is above".into()))
     }
+}
+
+/// `PATH` with `folder` in front. Cargo warns that the folder it installs
+/// into is not on `PATH`; here that is intended, so the install is given a
+/// `PATH` that has it.
+fn path_with(folder: &Path) -> OsString {
+    let rest = std::env::var_os("PATH").unwrap_or_default();
+    let folders = std::iter::once(folder.to_path_buf()).chain(std::env::split_paths(&rest));
+    std::env::join_paths(folders).unwrap_or(rest)
 }
 
 /// The `cargo` that runs `hyve`'s commands: `$CARGO` when set (inside a
