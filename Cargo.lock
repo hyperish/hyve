@@ -269,6 +269,7 @@ name = "hyve"
 version = "0.1.1"
 dependencies = [
  "hyve-api",
+ "hyve-cli",
  "hyve-config",
  "hyve-core",
  "hyve-diagnostics",

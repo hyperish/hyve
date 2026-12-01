@@ -1,18 +1,12 @@
 [package]
 name = "hyve-cli"
-description = "The hyve command: test, build and the Hyperish workspace workflow on top of Cargo"
+description = "The implementation of the hyve command (install it with `cargo install hyve`)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-
-[[bin]]
-name = "hyve"
-path = "src/main.rs"
-# The library crate `hyve` documents under the same name.
-doc = false
 
 [dependencies]
 hyve-update.workspace = true

@@ -1,15 +1,18 @@
 # 04. 결정 기록 (hyve)
 
-> 기준일 2026-11-30 · 결정은 **확정**이며, 이전 기록의 제안과 구현 상태는 각 항목에 표시합니다.
+> 기준일 2026-12-01 · 결정은 **확정**이며, 이전 기록의 제안과 구현 상태는 각 항목에 표시합니다.
 
 `hyve`의 설계 결정과 그 근거를 추적합니다.
 
 ## 열려 있는 결정
 
-현재 0건입니다.
+- **#1 · `hyve dev`에 필요한 도구가 없을 때** (미정, 2026-12-01). `cargo install hyve`와 `hyve init` 다음 단계인 `hyve dev --web`은 지금 `hyve-orbic`이 없다는 오류로 끝나고 설치 명령을 알려 줍니다. 풀스택 앱을 처음 띄우려면 `cargo install orbic-cli`, `cargo install serge-cli`, `rustup target add wasm32-unknown-unknown`, `cargo install wasm-bindgen-cli`를 따로 실행해야 합니다. [프레임워크 단계 호출](01-dx-and-dsl.md)의 "없으면 설치 방법을 알리고 오류로 끝냅니다"는 제안으로 정한 동작입니다.
+  - 제안: `hyve`가 없는 도구를 그 워크스페이스가 쓰는 버전으로 직접 설치하고, 무엇을 설치하는지 한 줄씩 알립니다. 끄는 옵션을 둡니다.
+  - 사용자의 기기에 프로그램을 설치하는 동작이라 사용자가 정합니다.
 
 ## 결정됨
 
+- **`cargo install hyve`가 `hyve` 명령을 설치** (2026-12-01, 확정). 사용자가 "hyve cli는 cargo install hyve하면 바로 hyve init이 되어야하는거 아니냐?"라고 정했습니다. 2026-11-19에 패키지명·크레이트명·CLI명을 `hyve`로 일치시킨다고 확정했는데, 구현이 실행 파일을 `hyve-cli` 패키지에 두어 `cargo install hyve`가 실패했습니다. `hyve` 패키지가 실행 파일을 갖게 하는 방식과 `default-features = false` 규칙은 제안입니다. [설치](01-dx-and-dsl.md), [크레이트 구조](02-architecture.md)
 - **공유 시그널의 중첩 대여** (2026-11-30, 0.1.1의 제안대로 결정). 다른 스레드가 쥔 값은 기다리고, 같은 스레드의 재대여와 반대 순서 대여로 멈추는 경우에만 실패합니다. [중첩 대여](02-architecture.md)
 - **#1 · 개발 중 바이너리 핫패칭** (2026-11-26). Phase 2는 선언한 값의 스냅샷을 새 인스턴스에 복원합니다. Phase 3는 네이티브 UI의 제한된 렌더 함수에만 Subsecond를 옵트인합니다. 적용 범위를 입증할 수 없는 편집은 재시작합니다. [적용 조건과 복구](01-dx-and-dsl.md#dev-reload)
 - **검증 문법** (2026-11-26). 본문에서 Phase 2로 결정을 미뤘던 `pattern`과 모델 불변조건의 선언, 오류와 스키마 표현을 정했습니다. [검증 규칙](02-architecture.md#validation-rules)

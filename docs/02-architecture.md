@@ -9,9 +9,9 @@
 ```
 hyve/
   apps/
-    hyve-cli/          # `hyve` 바이너리 (대표 명령: init, dev, lint, test, build + 보조 codegen — 01-dx-and-dsl.md §2 참조)
+    hyve-cli/          # `hyve` 명령의 구현 라이브러리 (대표 명령: init, dev, lint, test, build + 보조 codegen — 01-dx-and-dsl.md §2 참조)
   crates/
-    hyve/              # 사용자 진입 크레이트 (단일 의존성 재수출 + prelude)
+    hyve/              # 사용자 진입 크레이트 (단일 의존성 재수출 + prelude)와 실행 파일 `hyve` (`cli` 피처)
     hyve-core/         # 수명, 소유권, 오류, 취소 토큰, 기본 타입(Ulid, Timestamp), Lock-Free/Shm 공용 Ring Buffer(`SharedRingBuf`), Ctx<T>
     hyve-macros/       # 범용 코어 proc macro (`#[model]`, `#[validate]`, `#[hyve::test]`, `#[server]`/`#[server_ctx]`, `asset!`, proc-macro = true)
     hyve-state/        # 범용 반응형 상태(`signal(init)`, memo, effect, store) 및 스냅샷 모델
@@ -27,7 +27,8 @@ hyve/
 - 외부 개발자와 상위 레이어(`orbic`, `serge` 및 개별 제품)는 기본적으로 진입 크레이트(`hyve`) 또는 명시된 코어 크레이트(`hyve-core`, `hyve-state`, `hyve-serde`, `hyve-validate`, `hyve-config`, `hyve-trace`, `hyve-api`)를 참조(`ref`)합니다.
 - 포크 소스는 그것을 쓰는 크레이트 안의 모듈로 편입하는 것을 기본으로 하고(`hyperish/docs` `05-development-rules.md` §7), 외부에는 `hyve-*`의 안정 인터페이스만 노출합니다.
 - 타입·제약 스키마 메타데이터는 `hyve-validate`가 정의하고, `hyve-api`의 계약 디스크립터는 이를 참조만 합니다. 그래서 `hyve-api`는 `hyve-validate`에 의존합니다.
-- 바이너리 패키지 이름은 `hyve-cli`이고 설치되는 실행 파일 이름이 `hyve`입니다. 라이브러리 진입 크레이트 `hyve`와 이름이 겹치지 않습니다.
+- 실행 파일 `hyve`는 `hyve` 패키지가 제공합니다(확정, 2026-12-01: `cargo install hyve` → `hyve init`). 패키지 이름, 크레이트 이름, 명령 이름이 모두 `hyve`입니다. 명령의 구현은 `apps/hyve-cli`의 라이브러리에 있고 `hyve`의 `cli` 피처(기본으로 켜짐)가 그것에 의존합니다. `hyve`를 라이브러리로 쓰는 쪽은 `default-features = false`로 명령의 의존성을 뺍니다([설치](01-dx-and-dsl.md)). 0.1.1까지는 실행 파일이 `hyve-cli` 패키지에 있었습니다.
+- 코어 크레이트는 `hyve`(진입 크레이트)에 의존하지 않습니다. `hyve`가 선택 의존성으로 명령과 테스트 런타임을 끌어오기 때문입니다. [경계 테스트](../crates/hyve-tests/tests/boundary.rs)가 이 선택 의존성이 보이는지 확인합니다.
 
 ## 2. 코어 모듈별 책임 (제안)
 

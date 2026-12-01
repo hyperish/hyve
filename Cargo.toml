@@ -28,7 +28,8 @@ authors = ["Hyperish Contributors"]
 
 [workspace.dependencies]
 # Internal crates: path + exact version (hyperish/docs 05-development-rules.md §5).
-hyve = { path = "crates/hyve", version = "=0.1.1" }
+hyve = { path = "crates/hyve", version = "=0.1.1", default-features = false }
+hyve-cli = { path = "apps/hyve-cli", version = "=0.1.1" }
 hyve-api = { path = "crates/hyve-api", version = "=0.1.1" }
 hyve-config = { path = "crates/hyve-config", version = "=0.1.1" }
 hyve-core = { path = "crates/hyve-core", version = "=0.1.1" }
