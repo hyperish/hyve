@@ -6,7 +6,7 @@
 
 ## 열려 있는 결정
 
-- **#1 · `hyve dev`에 필요한 도구가 없을 때** (미정, 2026-12-01). `cargo install hyve`와 `hyve init` 다음 단계인 `hyve dev --web`은 지금 `hyve-orbic`이 없다는 오류로 끝나고 설치 명령을 알려 줍니다. 풀스택 앱을 처음 띄우려면 `cargo install orbic-cli`, `cargo install serge-cli`, `rustup target add wasm32-unknown-unknown`, `cargo install wasm-bindgen-cli`를 따로 실행해야 합니다. [프레임워크 단계 호출](01-dx-and-dsl.md)의 "없으면 설치 방법을 알리고 오류로 끝냅니다"는 제안으로 정한 동작입니다.
+- **#3 · `hyve dev`에 필요한 도구가 없을 때** (미정, 2026-12-01). `cargo install hyve`와 `hyve init` 다음 단계인 `hyve dev --web`은 지금 `hyve-orbic`이 없다는 오류로 끝나고 설치 명령을 알려 줍니다. 풀스택 앱을 처음 띄우려면 `cargo install orbic-cli`, `cargo install serge-cli`, `rustup target add wasm32-unknown-unknown`, `cargo install wasm-bindgen-cli`를 따로 실행해야 합니다. [프레임워크 단계 호출](01-dx-and-dsl.md)의 "없으면 설치 방법을 알리고 오류로 끝냅니다"는 제안으로 정한 동작입니다.
   - 제안: `hyve`가 없는 도구를 그 워크스페이스가 쓰는 버전으로 직접 설치하고, 무엇을 설치하는지 한 줄씩 알립니다. 끄는 옵션을 둡니다.
   - 사용자의 기기에 프로그램을 설치하는 동작이라 사용자가 정합니다.
 
