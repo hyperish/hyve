@@ -6,7 +6,7 @@
 //! only capture is a copy of that handle (the technique from dtolnay's
 //! "callable types" case study, also used by Dioxus signals).
 
-use std::mem::{MaybeUninit, align_of, align_of_val, size_of, size_of_val};
+use std::mem::{MaybeUninit, align_of, size_of};
 
 /// A `Copy` handle with a tracked read.
 pub(crate) trait Readable: Copy + 'static {
@@ -21,32 +21,43 @@ pub(crate) fn callable<S: Readable>(this: &S) -> &(dyn Fn() -> S::Output + 'stat
     // reference produced below, which points at a live, initialised `S`, so
     // the captured `uninit` field is that `S`.
     let closure = move || S::read_value(unsafe { &*uninit.as_ptr() });
-    // The closure captures exactly one value of type `MaybeUninit<S>` (same
-    // layout as `S`); check that rustc laid it out with nothing else.
-    assert!(
-        size_of_val(&closure) == size_of::<S>() && align_of_val(&closure) == align_of::<S>(),
-        "hyve-state: unexpected closure layout for callable signal handles"
-    );
-    // SAFETY: the assertion above guarantees the closure type has the size and
-    // alignment of `S`, so its single field (the capture) spans it from offset
-    // 0 and a `&S` is a valid `&Closure` for the lifetime of `this`. The
-    // closure has no drop glue (`MaybeUninit` never drops) and is only used
-    // through a shared reference.
+    // SAFETY: the `move` closure's only capture is `uninit`, a `MaybeUninit<S>`
+    // (same layout as `S`, valid for any bytes, the handle's padding included).
+    // `reinterpret` checks at compile time that rustc gave the closure the size
+    // and alignment of `S`, so that capture spans it from offset 0 and a `&S`
+    // is a valid `&Closure` for the lifetime of `this`. The closure has no drop
+    // glue (`MaybeUninit` never drops) and is only used through a shared
+    // reference.
     unsafe { reinterpret(&closure, this) }
 }
 
 /// `this` viewed as the witness's (closure) type.
 ///
+/// The size and alignment check is a `const` block, evaluated when an
+/// instantiation is compiled: a closure that does not have the layout of `S`
+/// fails the build (`cargo build`/`cargo test`; `cargo check` does not
+/// evaluate it) instead of panicking at the first call.
+/// `tests/closure_layout.rs` builds such a closure, hence `pub(super)`.
+///
 /// # Safety
 ///
-/// `C` must have the size and alignment of `S` and be valid for any bit
-/// pattern of a live `S`.
+/// `C` must be valid for any bit pattern of a live `S`.
 #[allow(unsafe_code)]
-unsafe fn reinterpret<'a, S, C, O>(_witness: &C, this: &'a S) -> &'a (dyn Fn() -> O + 'static)
+pub(super) unsafe fn reinterpret<'a, S, C, O>(
+    _witness: &C,
+    this: &'a S,
+) -> &'a (dyn Fn() -> O + 'static)
 where
     C: Fn() -> O + 'static,
 {
-    // SAFETY: upheld by the caller.
+    const {
+        assert!(
+            size_of::<C>() == size_of::<S>() && align_of::<C>() == align_of::<S>(),
+            "hyve-state: unexpected closure layout for callable signal handles"
+        );
+    }
+    // SAFETY: size and alignment are checked above, validity is upheld by the
+    // caller.
     unsafe { &*(this as *const S).cast::<C>() }
 }
 
