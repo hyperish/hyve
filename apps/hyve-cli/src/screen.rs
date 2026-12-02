@@ -121,6 +121,11 @@ impl Screen {
         if self.colour {
             cmd.env("CARGO_TERM_COLOR", "always");
         }
+        // Cargo ends a build with a notice when a dependency uses something
+        // a later Rust will reject. On this screen that is mostly about the
+        // tools being installed, which nobody here can change. `cargo
+        // report future-incompatibilities` still shows it.
+        cmd.env("CARGO_FUTURE_INCOMPAT_REPORT_FREQUENCY", "never");
     }
 
     /// Shows what `child` prints, as lines of `label`. The child was
