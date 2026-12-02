@@ -29,12 +29,39 @@ fn allocate(length: usize) -> io::Result<File> {
     Ok(fd.into())
 }
 
+/// `PSHMNAMLEN` in the macOS SDK's `<sys/posix_shm.h>` (31 in
+/// MacOSX27.2.sdk). Current XNU (xnu-4903.270.47, xnu-6153 and later)
+/// copies a `shm_open` name into `PSHMNAMLEN + 1` bytes, so the longest name
+/// is 31 bytes counting the leading `/` but not the NUL. Older XNU (through
+/// xnu-4903.241.1, including xnu-3789 of macOS 10.12, rustc's default x86_64
+/// macOS target; its default iOS target, 10.0, dates from the same era)
+/// failed with `ENAMETOOLONG` once the length *with* the NUL exceeded
+/// `PSHMNAMLEN`, so names here stay strictly shorter. See
+/// `bsd/kern/posix_shm.c` in each release.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+const PSHMNAMLEN: usize = 31;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+const SHM_PREFIX: &str = "/hv";
+/// The prefix plus a ULID's 26 Crockford base32 characters.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+const SHM_NAME_LEN: usize = SHM_PREFIX.len() + 26;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+const _: () = assert!(
+    SHM_NAME_LEN < PSHMNAMLEN,
+    "shm_open would fail with ENAMETOOLONG"
+);
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn shm_name() -> String {
+    format!("{SHM_PREFIX}{}", crate::Ulid::new())
+}
+
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 fn allocate(length: usize) -> io::Result<File> {
     use rustix::shm::{OFlags, open, unlink};
     // The name exists only between allocation and unlink. All subsequent
     // sharing uses a descriptor, including across an App Group socket.
-    let name = format!("/hv{}", crate::Ulid::new());
+    let name = shm_name();
     let fd = open(
         name.as_str(),
         OFlags::RDWR | OFlags::CREATE | OFlags::EXCL,
@@ -158,5 +185,43 @@ impl<T: Pod> MappedRing<T> {
         let fd = fd.ok_or_else(|| invalid("missing ring descriptor"))?;
         rustix::io::fcntl_setfd(&fd, rustix::io::FdFlags::CLOEXEC)?;
         Self::attach(Mapping::new(fd.into())?, layout)
+    }
+}
+
+#[cfg(all(test, any(target_os = "macos", target_os = "ios")))]
+mod tests {
+    use super::*;
+    use rustix::shm::{OFlags, open, unlink};
+
+    #[test]
+    fn shm_name_fits_every_xnu() {
+        let name = shm_name();
+        assert_eq!(name.len(), SHM_NAME_LEN);
+        assert!(name.len() < PSHMNAMLEN, "{name} is too long for shm_open");
+        assert!(name.starts_with('/') && !name[1..].contains('/'));
+    }
+
+    /// Ties the header constant to the running kernel: the longest name kept
+    /// here opens, one byte past `PSHMNAMLEN` does not, on old and new XNU.
+    #[test]
+    fn xnu_name_limit_matches_header() {
+        let try_open = |len: usize| {
+            let mut name = format!("/t{}", crate::Ulid::new());
+            name.extend(std::iter::repeat_n('x', len - name.len()));
+            let opened = open(
+                name.as_str(),
+                OFlags::RDWR | OFlags::CREATE | OFlags::EXCL,
+                Mode::RUSR | Mode::WUSR,
+            );
+            if opened.is_ok() {
+                unlink(name.as_str()).unwrap();
+            }
+            opened.map(drop)
+        };
+        try_open(PSHMNAMLEN - 1).unwrap();
+        assert_eq!(
+            try_open(PSHMNAMLEN + 1),
+            Err(rustix::io::Errno::NAMETOOLONG)
+        );
     }
 }
