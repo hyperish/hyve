@@ -9,6 +9,7 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+console.workspace = true
 hyve-update.workspace = true
 hyve-core.workspace = true
 hyve-diagnostics.workspace = true

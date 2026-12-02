@@ -10,7 +10,7 @@ on:
 env:
   # Use the sibling revisions exercised together in platform acceptance.
   ORBIC_REF: 62b33f21cb4a2847c067efffce6a5fc02d40e087
-  SERGE_REF: ed307e31b0a7c96a140e7eff5dcaac8cb8c65e0a
+  SERGE_REF: 794ec62ab618f255e9b64344c84229aa949a672d
   CARGO_TERM_COLOR: always
   # Must match `rust-version` in Cargo.toml (hyperish/docs 05-development-rules.md §8).
   MSRV: "1.85"
@@ -32,6 +32,12 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Run tests
         run: cargo test --workspace --locked
+      # The Rust tests run `hyve` without a terminal, where it asks nothing.
+      # This one types at it in a pseudo-terminal.
+      - name: Answer hyve init's questions in a terminal
+        run: |
+          cargo build --locked -p hyve
+          python3 apps/hyve-cli/tests/terminal.py target/debug/hyve
       - uses: actions/setup-go@v5
         with:
           go-version: stable
@@ -163,7 +169,7 @@ jobs:
           done
 
   # docs/01-dx-and-dsl.md §2, 없는 도구의 설치: on a machine that has Rust and
-  # nothing else, `hyve init` and then `hyve dev --web` bring up the page.
+  # nothing else, `hyve init` and then `hyve dev` bring up the page.
   first-run:
     name: First run from nothing, hyve-serge from ${{ matrix.serge }}
     strategy:
@@ -227,7 +233,7 @@ jobs:
             exit 1
           fi
           test ! -e "${CARGO_HOME:-$HOME/.cargo}/hyve-tools"
-      - name: hyve init, then hyve dev --web
+      - name: hyve init, then hyve dev, as a new user types them
         shell: bash
         run: |
           tools="${CARGO_HOME:-$HOME/.cargo}/hyve-tools"
@@ -235,7 +241,10 @@ jobs:
           hyve init notes-app
           cd notes-app
           started=$(date +%s)
-          hyve dev --web > "$RUNNER_TEMP/dev.log" 2>&1 &
+          # No option to know: what `init` chose (the defaults here, a
+          # full-stack app for the web) is what bare `hyve dev` starts.
+          test ! -e ios && test ! -e src/main.rs
+          hyve dev > "$RUNNER_TEMP/dev.log" 2>&1 &
           dev=$!
           for _ in $(seq 1 600); do
             if curl --silent --fail --max-time 2 --output /dev/null http://127.0.0.1:8080/; then break; fi
@@ -254,6 +263,13 @@ jobs:
           curl --silent --show-error --fail --output /dev/null http://127.0.0.1:8080/app.js
           curl --silent --show-error --fail --output /dev/null http://127.0.0.1:8080/app_bg.wasm
           curl --silent --show-error --fail http://127.0.0.1:8080/v1/notes
+
+          # Nothing that was not chosen is started. serge 0.1.2 on crates.io
+          # does not know the `desktop` key yet and still tries the window.
+          if [[ "$SERGE" == sibling ]] && grep -F 'native window' "$RUNNER_TEMP/dev.log"; then
+            echo "the desktop window was not chosen" >&2
+            exit 1
+          fi
 
           # The web tools were installed too, and nothing was put on PATH.
           test -x "$tools"/wasm-bindgen-cli-*/bin/wasm-bindgen
@@ -380,7 +396,7 @@ jobs:
       - name: Build and run a freshly generated simulator app
         run: |
           export PATH="$GITHUB_WORKSPACE/hyve/target/debug:$GITHUB_WORKSPACE/serge/target/debug:$PATH"
-          hyve init ios-counter --template serge-app
+          hyve init ios-counter --template serge-app --platforms web,desktop,ios,android
           mkdir -p .cargo
           cat > .cargo/config.toml <<'TOML'
           [patch.crates-io]

@@ -14,9 +14,12 @@
 //! template.
 
 mod android;
+mod help;
+mod init;
 mod ios;
 mod lint;
 mod templates;
+mod term;
 mod update;
 mod workspace;
 
@@ -25,7 +28,6 @@ use std::process::{Command, ExitCode};
 
 use hyve_diagnostics::suggest;
 
-use templates::TEMPLATES;
 use workspace::Workspace;
 
 /// The work failed: no workspace, or a failed `cargo` run without its own code.
@@ -34,33 +36,6 @@ const EXIT_FAILED: u8 = 1;
 const EXIT_USAGE: u8 = 2;
 
 const COMMANDS: [&str; 7] = ["init", "dev", "lint", "test", "build", "codegen", "update"];
-
-const USAGE: &str = "\
-hyve — the Hyperish workflow on top of Cargo
-
-Usage: hyve <command> [options]
-
-Commands:
-  test [-p <package>]... [--release] [-- <test args>...]
-                      run the workspace's tests with declared server features
-  build [-p <package>]... [--debug] [--format <app,dmg,wix,nsis,deb,appimage,apk,aab,ios-sim,ipa>]
-                      build the workspace, optimized unless --debug (cargo build)
-  update keygen|create|apply  sign or apply desktop artifact deltas (hyve update --help)
-  codegen [--check]   run the frameworks' code generation stages
-  init [--template fullstack|serge-app|orbic-service] [--force] [<path>]
-                      create a project from a template (default fullstack)
-  dev [--web] [--native] [--no-install]
-                      start the local development environment (Ctrl-C stops all);
-                      installs the tools it lacks unless --no-install
-  lint                check formatting, Clippy, framework stages and configured API compatibility
-  lint --schema <baseline> <current>  compare two local OpenAPI documents
-  lint --expand [cargo expand options]  print expanded Rust for the current package
-
-Options:
-  -h, --help          print this help
-  -V, --version       print the version
-
-Exit codes: 0 success, 1 failure, 2 usage error. Cargo failures retain their exit code.";
 
 /// Why a command did not succeed.
 enum Fail {
@@ -87,10 +62,7 @@ impl Fail {
                 );
             }
         };
-        eprintln!("error: {message}");
-        if let Some(help) = help {
-            eprintln!("  help: {help}");
-        }
+        term::error(&message, help.as_deref());
         ExitCode::from(code)
     }
 }
@@ -98,6 +70,7 @@ impl Fail {
 /// Runs the `hyve` command on the process's arguments and returns its exit
 /// code.
 pub fn run() -> ExitCode {
+    term::setup();
     let args: Vec<String> = match std::env::args_os()
         .skip(1)
         .map(OsString::into_string)
@@ -113,13 +86,29 @@ pub fn run() -> ExitCode {
 }
 
 fn command(args: &[String]) -> Result<(), Fail> {
+    // Bare `hyve` shows what there is to type.
     let Some((command, rest)) = args.split_first() else {
-        eprintln!("{USAGE}");
-        return Err(Fail::Usage("missing command".into(), None));
+        help::overview();
+        return Ok(());
     };
+    // `hyve <command> --help`. `update` has pages of its own.
+    if let (Some(page), Some("-h" | "--help")) = (
+        help::page(command).filter(|p| p.name != "update"),
+        rest.first().map(String::as_str),
+    ) {
+        help::command(page);
+        return Ok(());
+    }
     match command.as_str() {
-        "-h" | "--help" | "help" => {
-            println!("{USAGE}");
+        "-h" | "--help" => {
+            help::overview();
+            Ok(())
+        }
+        "help" => {
+            match rest.first().and_then(|name| help::page(name)) {
+                Some(page) if page.name != "update" => help::command(page),
+                _ => help::overview(),
+            }
             Ok(())
         }
         "-V" | "--version" => {
@@ -130,7 +119,7 @@ fn command(args: &[String]) -> Result<(), Fail> {
         "build" => build(rest),
         "update" => update::run(rest),
         "codegen" => codegen(rest),
-        "init" => init(rest),
+        "init" => init::run(rest),
         "dev" => dev(rest),
         "preview" => Err(Fail::Usage(
             "`hyve preview` was renamed to `hyve dev`".into(),
@@ -347,107 +336,6 @@ fn codegen(args: &[String]) -> Result<(), Fail> {
     let check = args.iter().any(|a| a == "--check");
     ws.run_stages("codegen", if check { &["--check"] } else { &[] })
         .map(|_| ())
-}
-
-fn init(args: &[String]) -> Result<(), Fail> {
-    let mut it = args.iter();
-    let mut path = None;
-    let mut template = TEMPLATES[0];
-    let mut force = false;
-    while let Some(arg) = it.next() {
-        match arg.as_str() {
-            "--template" => {
-                let Some(t) = it.next() else {
-                    return Err(Fail::Usage(
-                        "`--template` needs a name".into(),
-                        Some(format!("one of {}", TEMPLATES.join(", "))),
-                    ));
-                };
-                let Some(known) = TEMPLATES.iter().find(|k| **k == t.as_str()) else {
-                    let help = suggest(t, TEMPLATES)
-                        .map(|s| format!("did you mean `{s}`?"))
-                        .or_else(|| Some(format!("templates: {}", TEMPLATES.join(", "))));
-                    return Err(Fail::Usage(format!("unknown template `{t}`"), help));
-                };
-                template = known;
-            }
-            "--force" => force = true,
-            a if !a.starts_with('-') && path.is_none() => path = Some(a.to_owned()),
-            other => return Err(unknown_option("init", other, &["--template", "--force"])),
-        }
-    }
-    let cwd = std::env::current_dir()
-        .map_err(|e| Fail::Failed(format!("no working directory: {e}"), None))?;
-    let dir = match &path {
-        Some(p) => cwd.join(p),
-        None => cwd.clone(),
-    };
-    // The package is named after the directory.
-    let name = std::path::Path::new(&dir)
-        .components()
-        .filter_map(|c| match c {
-            std::path::Component::Normal(n) => Some(n.to_string_lossy().into_owned()),
-            _ => None,
-        })
-        .next_back()
-        .unwrap_or_default();
-    if !templates::valid_name(&name) {
-        return Err(Fail::Usage(
-            format!("`{name}` cannot be a package name (the directory names the package)"),
-            Some(
-                "use letters, digits, `-` and `_`, starting with a letter: `hyve init my-app`"
-                    .into(),
-            ),
-        ));
-    }
-    let files = templates::render(template, &name);
-    let taken: Vec<&str> = files
-        .iter()
-        .filter(|(p, _)| dir.join(p).exists())
-        .map(|(p, _)| p.as_str())
-        .collect();
-    if !taken.is_empty() && !force {
-        return Err(Fail::Failed(
-            format!(
-                "{} already exist{} in {}: {}",
-                if taken.len() == 1 { "a file" } else { "files" },
-                if taken.len() == 1 { "s" } else { "" },
-                dir.display(),
-                taken.join(", ")
-            ),
-            Some("nothing was written; `--force` overwrites them".into()),
-        ));
-    }
-    for (p, text) in &files {
-        let target = dir.join(p);
-        let written = target
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(&target, text));
-        if let Err(e) = written {
-            return Err(Fail::Failed(format!("{}: {e}", target.display()), None));
-        }
-    }
-    println!(
-        "created `{name}` from the `{template}` template in {}",
-        dir.display()
-    );
-    let into = path.map(|p| format!("cd {p} && ")).unwrap_or_default();
-    match template {
-        "orbic-service" => {
-            println!("next: {into}hyve dev   (the server, with a local database)")
-        }
-        "serge-app" => {
-            println!("next: {into}hyve dev --web   (or --native for the desktop window)")
-        }
-        _ => println!(
-            "next: {into}hyve dev --web   (the page and its backend; without --web, the desktop window too)"
-        ),
-    }
-    println!(
-        "      the first `hyve dev` installs the tools it lacks, which takes a few minutes; README.md says which, and `--no-install` turns it off"
-    );
-    Ok(())
 }
 
 fn dev(args: &[String]) -> Result<(), Fail> {

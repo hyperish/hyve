@@ -1,4 +1,4 @@
-//! {{name}}: one UI for the browser and the desktop.
+//! {{name}}: a serge UI ({{platforms}}).
 
 use hyve::prelude::*;
 use serge::prelude::*;
@@ -24,6 +24,7 @@ pub fn app() -> SergeApp {
         .title("{{name}}")
         .feature(feature().route("/", Counter))
 }
+{{#web}}
 
 /// The browser entry.
 #[cfg(target_arch = "wasm32")]
@@ -31,6 +32,8 @@ pub fn app() -> SergeApp {
 pub fn start() {
     app().run();
 }
+{{/web}}
+{{#android}}
 
 /// The Android NativeActivity entry.
 #[cfg(target_os = "android")]
@@ -41,3 +44,4 @@ fn android_main(host: serge::android::AndroidApp) {
         eprintln!("Serge activity failed: {error}");
     }
 }
+{{/android}}

@@ -73,12 +73,40 @@ fn help_and_version() {
         String::from_utf8_lossy(&o.stdout).trim(),
         concat!("hyve ", env!("CARGO_PKG_VERSION"))
     );
+    // The overview: one line per command, and no colour into a pipe.
     let help = String::from_utf8_lossy(&hyve(&d, &["--help"]).stdout).into_owned();
     assert!(help.contains("Usage: hyve <command>"), "{help}");
-    assert!(help.contains("dev [--web] [--native]"), "{help}");
+    for command in ["init", "dev", "test", "build", "lint", "codegen", "update"] {
+        assert!(
+            help.lines()
+                .any(|line| line.trim_start().starts_with(command)),
+            "{command}: {help}"
+        );
+    }
     assert!(!help.contains("not in this release"), "{help}");
+    assert!(!help.contains('\u{1b}'), "{help:?}");
+    // Bare `hyve` shows the same and is not an error.
     let o = hyve(&d, &[]);
-    assert_eq!(o.status.code(), Some(2), "no command is a usage error");
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(String::from_utf8_lossy(&o.stdout), help);
+    assert!(stderr(&o).is_empty(), "{}", stderr(&o));
+    // A command's own page has its options.
+    for args in [["dev", "--help"], ["help", "dev"]] {
+        let o = hyve(&d, &args);
+        assert!(o.status.success(), "{}", stderr(&o));
+        let page = String::from_utf8_lossy(&o.stdout).into_owned();
+        for option in ["--web", "--native", "--no-install"] {
+            assert!(page.contains(option), "{option}: {page}");
+        }
+    }
+    let page = String::from_utf8_lossy(&hyve(&d, &["init", "--help"]).stdout).into_owned();
+    for option in ["--template", "--platforms", "--yes", "--force"] {
+        assert!(page.contains(option), "{option}: {page}");
+    }
+    assert!(
+        !d.join("Cargo.toml").exists(),
+        "`init --help` writes nothing"
+    );
 }
 
 #[test]
@@ -150,14 +178,41 @@ fn lint_runs_format_and_clippy_on_the_workspace() {
 #[test]
 fn init_writes_a_template_and_never_overwrites() {
     let d = temp(&[]);
-    // The default template is `fullstack`; the directory names the package.
+    // Nobody can be asked here (no terminal), so the defaults are used and
+    // said: a full-stack app for the web. The directory names the package.
     let o = hyve(&d, &["init", "notes-app"]);
     assert!(o.status.success(), "{}", stderr(&o));
-    let next = String::from_utf8_lossy(&o.stdout);
-    assert!(next.contains("cd notes-app && hyve dev --web"), "{next}");
+    let next = String::from_utf8_lossy(&o.stdout).into_owned();
+    assert!(
+        next.contains("Created notes-app") && next.contains("full-stack app for web"),
+        "{next}"
+    );
+    assert!(next.contains("the defaults"), "{next}");
+    // What to type next, each on a line of its own, with no option to know.
+    let typed: Vec<&str> = next.lines().map(str::trim).collect();
+    assert!(typed.contains(&"cd notes-app"), "{next}");
+    assert!(
+        typed.iter().any(|line| line.starts_with("hyve dev  ")),
+        "{next}"
+    );
+    assert!(!next.contains('\u{1b}'), "no colour into a pipe: {next:?}");
+    assert!(
+        !next.contains(&*d.to_string_lossy()),
+        "paths are relative: {next}"
+    );
     let app = d.join("notes-app");
     let manifest = std::fs::read_to_string(app.join("Cargo.toml")).unwrap();
     assert!(manifest.contains("name = \"notes-app\""), "{manifest}");
+    // Nothing of a platform nobody chose.
+    assert!(!app.join("ios").exists(), "no iOS project unless chosen");
+    assert!(!app.join("src/main.rs").exists(), "no desktop executable");
+    assert!(
+        manifest.contains("web = true") && manifest.contains("desktop = false"),
+        "{manifest}"
+    );
+    for absent in ["metadata.ios", "metadata.android", "metadata.packager"] {
+        assert!(!manifest.contains(absent), "{absent}: {manifest}");
+    }
     assert!(
         manifest.contains("[package.metadata.orbic.server]"),
         "{manifest}"
@@ -209,6 +264,56 @@ fn init_writes_a_template_and_never_overwrites() {
         !d.join("ui/hyve.toml").exists(),
         "a UI-only app needs no hyve.toml"
     );
+
+    assert!(!d.join("ui/ios").exists() && !d.join("ui/src/main.rs").exists());
+
+    // The platforms that were asked for, and only those.
+    let o = hyve(
+        &d,
+        &[
+            "init",
+            "phone",
+            "--template",
+            "serge-app",
+            "--platforms",
+            "ios,desktop",
+        ],
+    );
+    assert!(o.status.success(), "{}", stderr(&o));
+    let said = String::from_utf8_lossy(&o.stdout).into_owned();
+    assert!(said.contains("UI app for desktop, ios"), "{said}");
+    assert!(!said.contains("the defaults"), "{said}");
+    let manifest = std::fs::read_to_string(d.join("phone/Cargo.toml")).unwrap();
+    assert!(d.join("phone/ios/App.xcodeproj/project.pbxproj").is_file());
+    assert!(d.join("phone/src/main.rs").is_file());
+    assert!(
+        manifest.contains("web = false")
+            && manifest.contains("desktop = true")
+            && manifest.contains("[package.metadata.ios]")
+            && !manifest.contains("wasm-bindgen")
+            && !manifest.contains("metadata.android"),
+        "{manifest}"
+    );
+    let o = hyve(&d, &["init", "tv", "--platforms", "web,tvos"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(
+        stderr(&o).contains("unknown platform `tvos`"),
+        "{}",
+        stderr(&o)
+    );
+    let o = hyve(
+        &d,
+        &[
+            "init",
+            "api",
+            "--template",
+            "orbic-service",
+            "--platforms",
+            "web",
+        ],
+    );
+    assert_eq!(o.status.code(), Some(2));
+    assert!(!d.join("tv").exists() && !d.join("api").exists());
 
     // A directory that cannot name a package.
     let o = hyve(&d, &["init", "1app"]);

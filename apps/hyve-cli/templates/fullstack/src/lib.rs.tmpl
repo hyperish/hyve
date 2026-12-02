@@ -1,5 +1,4 @@
-//! {{name}}: a serge UI for the browser and the desktop, and the orbic
-//! backend it calls.
+//! {{name}}: a serge UI ({{platforms}}) and the orbic backend it calls.
 
 mod notes;
 
@@ -17,6 +16,7 @@ pub fn app(transport: Arc<dyn Transport>) -> SergeApp {
         .transport(transport)
         .feature(feature().route("/", Notes))
 }
+{{#web}}
 
 /// The browser entry: the page's own origin, which forwards `/v1` to the
 /// backend.
@@ -25,6 +25,8 @@ pub fn app(transport: Arc<dyn Transport>) -> SergeApp {
 pub fn start() {
     app(RemoteTransport::new("/v1").into_arc()).run();
 }
+{{/web}}
+{{#android}}
 
 /// The Android NativeActivity entry.
 #[cfg(target_os = "android")]
@@ -35,3 +37,4 @@ fn android_main(host: serge::android::AndroidApp) {
         eprintln!("Serge activity failed: {error}");
     }
 }
+{{/android}}

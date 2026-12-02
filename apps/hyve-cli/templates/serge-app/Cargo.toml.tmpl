@@ -4,25 +4,36 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-# The browser build is the library (`cdylib`); the desktop app is `src/main.rs`.
+{{#cdylib}}
+# The browser and Android load the library, so it is also built as one they
+# can load.
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+{{/cdylib}}
 [dependencies]
 hyve = { version = "={{hyve}}", default-features = false }
 serge = "={{serge}}"
 
+{{#web}}
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "={{wasm_bindgen}}"
 
-# `hyve dev --web` bundles this package for the browser.
+{{/web}}
+# What `hyve dev` starts: the page in the browser, the desktop window.
 [package.metadata.serge]
-web = true
+web = {{web}}
+desktop = {{desktop}}
+{{#web}}
 export = "{{name}}"
+{{/web}}
+{{#desktop}}
 
 [package.metadata.packager]
 identifier = "org.example.{{bundle_name}}"
 binaries = [{ path = "{{name}}", main = true }]
+{{/desktop}}
+{{#android}}
 
 [package.metadata.android]
 package = "org.example.{{crate}}"
@@ -34,8 +45,11 @@ target_sdk_version = 35
 
 [package.metadata.android.application]
 label = "{{name}}"
+{{/android}}
+{{#ios}}
 
 [package.metadata.ios]
 project = "ios/App.xcodeproj"
 scheme = "App"
 export_options = "ios/ExportOptions.plist"
+{{/ios}}

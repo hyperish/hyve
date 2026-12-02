@@ -1,26 +1,52 @@
 # {{name}}
 
-A full-stack app made by `hyve init`: a serge UI (browser and desktop) and
-the orbic backend it calls through `#[server]` functions.
+A full-stack app made by `hyve init`: a serge UI ({{platforms}}) and the
+orbic backend it calls through `#[server]` functions.
 
 ```sh
-hyve dev --web    # page at http://127.0.0.1:8080/ and the backend, reloaded on save
-hyve dev          # the same, plus the desktop window
-hyve test         # create, validate, and list notes on an in-memory database
+hyve dev     # everything below, rebuilt and reloaded when you save
+hyve test    # create, validate, and list notes on an in-memory database
 ```
 
+`hyve dev` starts:
+
+- the backend at http://127.0.0.1:3000/v1, with a local database
+{{#web}}
+- the page at http://127.0.0.1:8080/ (`hyve dev --web`: only this and the backend)
+{{/web}}
+{{#desktop}}
+- the desktop window (`hyve dev --native`: only this and the backend)
+{{/desktop}}
+
 Tables are created by the `.sql` files in `migrations/`, applied in name order.
+{{#ios}}
 
-The first `hyve dev` installs the tools it lacks: `serge-cli` {{serge}},
-`orbic-cli` {{orbic}}, and for the browser build the Rust target
-`wasm32-unknown-unknown` and `wasm-bindgen-cli` {{wasm_bindgen}}. They are
-compiled from source, so that run takes a few minutes. They go into
-`hyve-tools` in Cargo's home (`~/.cargo`), not onto your `PATH`, and tools
-you installed yourself are left as they are.
+`hyve build --format ios-sim` builds the app for the iOS simulator with the
+Xcode project in `ios/`. It needs a Mac with Xcode.
+{{/ios}}
+{{#android}}
 
-`hyve dev --no-install` installs nothing and says what is missing. The
-commands to install them yourself are
-`cargo install serge-cli --version ={{serge}}`,
-`cargo install orbic-cli --version ={{orbic}}`,
-`rustup target add wasm32-unknown-unknown` and
-`cargo install wasm-bindgen-cli --version ={{wasm_bindgen}}`.
+`hyve build --format apk` builds the Android package. It needs the Android
+SDK and NDK.
+{{/android}}
+
+To run the UI somewhere else later, make a second project beside this one
+with `hyve init --platforms <all you want>` and copy over what differs:
+the platform sections of `Cargo.toml`, `src/main.rs`, and `ios/`.
+
+## Tools
+
+The first `hyve dev` installs the tools it lacks. They are compiled from
+source, so that run takes a few minutes, once. They go into `hyve-tools` in
+Cargo's home (`~/.cargo`), not onto your `PATH`, and tools you installed
+yourself are left as they are. `hyve dev --no-install` installs nothing and
+says what is missing. To install them yourself:
+
+```sh
+cargo install serge-cli --version ={{serge}}
+cargo install orbic-cli --version ={{orbic}}
+{{#web}}
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version ={{wasm_bindgen}}
+{{/web}}
+```
