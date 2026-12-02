@@ -431,6 +431,23 @@ jobs:
       - name: Check (wasm32)
         run: cargo check --workspace --locked --target wasm32-unknown-unknown --exclude hyve-cli
 
+  # `sig()` reads a signal handle as a closure (crates/hyve-state/src/callable.rs),
+  # the only `unsafe` in hyve-state. Its tests call it through every handle
+  # type, shared signals across threads included.
+  miri:
+    name: hyve-state under Miri
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # A dated nightly, so that a nightly regression elsewhere cannot turn this
+      # job red; moving the date is a change of its own.
+      - name: Install Miri
+        run: |
+          rustup toolchain install nightly-2026-11-24 --profile minimal --component miri
+          cargo +nightly-2026-11-24 miri setup
+      - name: Test with Miri
+        run: cargo +nightly-2026-11-24 miri test -p hyve-state --locked
+
   wasm:
     name: Tests on wasm32 (Node)
     runs-on: ubuntu-latest

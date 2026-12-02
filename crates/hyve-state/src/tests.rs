@@ -243,6 +243,7 @@ fn surface_operators() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "100,000 effect runs take about 17 minutes under Miri")]
 #[should_panic(expected = "re-triggering")]
 fn feedback_loops_are_reported() {
     let s = signal(0u64);
