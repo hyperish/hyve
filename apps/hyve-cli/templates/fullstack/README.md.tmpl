@@ -36,11 +36,17 @@ the platform sections of `Cargo.toml`, `src/main.rs`, and `ios/`.
 
 ## Tools
 
-The first `hyve dev` installs the tools it lacks. They are compiled from
-source, so that run takes a few minutes, once. They go into `hyve-tools` in
-Cargo's home (`~/.cargo`), not onto your `PATH`, and tools you installed
-yourself are left as they are. `hyve dev --no-install` installs nothing and
-says what is missing. To install them yourself:
+The first `hyve dev` installs the tools it lacks, once. `serge-cli` and
+`orbic-cli` are compiled from source, which takes a minute or more.
+{{#web}}
+`wasm-bindgen` is downloaded already built from its GitHub release when
+`hyve` carries that archive's SHA-256 for your machine, and compiled
+otherwise.
+{{/web}}
+They go into `hyve-tools` in Cargo's home (`~/.cargo`), not onto your
+`PATH`, and tools you installed yourself are left as they are.
+`hyve dev --no-install` installs nothing and says what is missing. To
+install them yourself:
 
 ```sh
 cargo install serge-cli --version ={{serge}}

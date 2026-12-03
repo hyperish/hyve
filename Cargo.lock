@@ -320,6 +320,7 @@ dependencies = [
  "hyve-diagnostics",
  "hyve-serde",
  "hyve-update",
+ "ring",
  "tempfile",
 ]
 

@@ -1018,3 +1018,140 @@ fn an_install_that_does_not_give_the_tool_fails() {
     );
     assert_eq!(run.stages, "");
 }
+
+/// A `curl` that logs what it was asked and fails as without a network, so
+/// that no test downloads anything.
+#[cfg(unix)]
+fn offline_curl(bin: &Path, log: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(bin).unwrap();
+    let path = bin.join("curl");
+    std::fs::write(
+        &path,
+        format!(
+            "#!/bin/sh\necho \"$*\" >> {}\necho 'curl: (6) Could not resolve host: github.com' >&2\nexit 6\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// For a web app, `hyve dev` fetches `wasm-bindgen` into its folder before
+/// the stages start, when it carries the checksum of an archive for this
+/// machine. When the download fails it says so and the stages run as before:
+/// `hyve-serge` installs it. `hyve` itself never compiles it
+/// (`docs/01-dx-and-dsl.md` §2, `wasm-bindgen`을 먼저).
+#[cfg(unix)]
+#[test]
+fn dev_fetches_wasm_bindgen_for_a_web_app_before_the_stages() {
+    // The version the templates pin, which hyve has archives for.
+    const WASM_BINDGEN: &str = "0.2.130";
+    let d = registry_workspace("0.1.0", Some("0.2.0"));
+    let append = |file: &str, text: &str| {
+        let path = d.join(file);
+        let mut s = std::fs::read_to_string(&path).unwrap();
+        s.push_str(text);
+        std::fs::write(&path, s).unwrap();
+    };
+    append(
+        "Cargo.lock",
+        &format!(
+            "\n[[package]]\nname = \"wasm-bindgen\"\nversion = \"{WASM_BINDGEN}\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n"
+        ),
+    );
+    let bin = d.join("bin");
+    let curl_log = d.join("curl.log");
+    offline_curl(&bin, &curl_log);
+    telling_tool(&bin, "orbic", "0.1.0");
+    telling_tool(&bin, "serge", "0.2.0");
+    let curled = || std::fs::read_to_string(&curl_log).unwrap_or_default();
+
+    // Not a web app: nothing to fetch.
+    let run = hyve_installing(&d, &bin, &["dev"]);
+    assert!(run.output.status.success(), "{}", stderr(&run.output));
+    assert_eq!(curled(), "");
+
+    append("Cargo.toml", "\n[package.metadata.serge]\nweb = true\n");
+    let run = hyve_installing(&d, &bin, &["dev"]);
+    let e = stderr(&run.output);
+    assert!(run.output.status.success(), "{e}");
+    let root = run.tools.join(format!("wasm-bindgen-cli-{WASM_BINDGEN}"));
+    assert!(
+        e.contains(&format!(
+            "hyve: downloading wasm-bindgen-cli {WASM_BINDGEN} built for "
+        )),
+        "{e}"
+    );
+    assert!(
+        e.contains(&format!(
+            "hyve: could not download wasm-bindgen-cli {WASM_BINDGEN}: downloading https://github.com/wasm-bindgen/wasm-bindgen/releases/download/{WASM_BINDGEN}/wasm-bindgen-{WASM_BINDGEN}-"
+        )),
+        "{e}"
+    );
+    assert!(
+        e.contains("Could not resolve host: github.com; hyve-serge will compile it"),
+        "{e}"
+    );
+    assert_eq!(curled().lines().count(), 1, "{}", curled());
+    assert!(curled().contains("--proto =https"), "{}", curled());
+    // Nothing is left behind, `hyve` compiled nothing, and both stages ran,
+    // `hyve-serge` told that it may install.
+    assert!(!root.join("bin").exists());
+    assert!(!e.contains(".download-"), "{e}");
+    assert_eq!(run.installs, "");
+    assert_eq!(run.stages.lines().count(), 2, "{}", run.stages);
+    assert!(run.stages.contains("serge dev | from "), "{}", run.stages);
+    assert!(run.stages.contains("| install=1"), "{}", run.stages);
+
+    // Not with `--native`, `--no-install`, or another command.
+    std::fs::remove_file(&curl_log).unwrap();
+    for args in [
+        &["dev", "--native"][..],
+        &["dev", "--no-install"],
+        &["codegen"],
+    ] {
+        let run = hyve_installing(&d, &bin, args);
+        assert!(
+            run.output.status.success(),
+            "{args:?}: {}",
+            stderr(&run.output)
+        );
+        assert_eq!(curled(), "", "{args:?}");
+    }
+
+    // Not when `wasm-bindgen` on PATH is that version already.
+    std::fs::write(
+        bin.join("wasm-bindgen"),
+        format!("#!/bin/sh\necho wasm-bindgen {WASM_BINDGEN}\n"),
+    )
+    .unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(
+            bin.join("wasm-bindgen"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+    }
+    let run = hyve_installing(&d, &bin, &["dev"]);
+    assert!(run.output.status.success(), "{}", stderr(&run.output));
+    assert_eq!(curled(), "");
+
+    // A version hyve has no archive for is left to `hyve-serge`, silently.
+    std::fs::remove_file(bin.join("wasm-bindgen")).unwrap();
+    let lock = std::fs::read_to_string(d.join("Cargo.lock")).unwrap();
+    std::fs::write(
+        d.join("Cargo.lock"),
+        lock.replace(
+            &format!("version = \"{WASM_BINDGEN}\""),
+            "version = \"0.2.1\"",
+        ),
+    )
+    .unwrap();
+    let run = hyve_installing(&d, &bin, &["dev"]);
+    let e = stderr(&run.output);
+    assert!(run.output.status.success(), "{e}");
+    assert_eq!(curled(), "");
+    assert!(!e.contains("wasm-bindgen"), "{e}");
+}

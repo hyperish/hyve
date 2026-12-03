@@ -8,15 +8,20 @@ use hyve_core::Value;
 use hyve_serde::from_json;
 
 use crate::Fail;
+use crate::prebuilt;
 use crate::screen::Screen;
 
 /// Frameworks whose stages `hyve` calls through `hyve-<framework>`, in order.
 const FRAMEWORKS: [&str; 2] = ["orbic", "serge"];
 
+/// The packages whose locked version decides which tool to use: the
+/// frameworks, and `wasm-bindgen`, whose program must be the same version.
+const LOCKED: [&str; 3] = ["orbic", "serge", "wasm-bindgen"];
+
 /// How `Cargo.lock` names a package that comes from crates.io.
 const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
 
-/// A framework as `Cargo.lock` has it.
+/// A framework (or `wasm-bindgen`) as `Cargo.lock` has it.
 struct Locked {
     name: String,
     version: String,
@@ -69,6 +74,9 @@ pub(crate) struct Workspace {
     pub(crate) api_schema: Option<Value>,
     /// Frameworks some member depends on directly.
     frameworks: Vec<&'static str>,
+    /// Whether a member is a web app (`[package.metadata.serge] web = true`),
+    /// which `hyve-serge dev` builds for the browser unless told `--native`.
+    web_apps: bool,
     /// Member directories and their qualified orbic server features.
     server_features: Vec<(PathBuf, Vec<String>)>,
     mobile_apps: Vec<MobileApp>,
@@ -114,8 +122,14 @@ impl Workspace {
         let mut frameworks = Vec::new();
         let mut server_features = Vec::new();
         let mut mobile_apps = Vec::new();
+        let mut web_apps = false;
         if let Some(Value::List(packages)) = meta.get("packages") {
             for p in packages {
+                web_apps |= p
+                    .get("metadata")
+                    .and_then(|m| m.get("serge"))
+                    .and_then(|s| s.get("web"))
+                    == Some(&Value::Bool(true));
                 if let (Some(Value::String(name)), Some(Value::String(manifest))) =
                     (p.get("name"), p.get("manifest_path"))
                 {
@@ -168,6 +182,7 @@ impl Workspace {
                 .and_then(|m| m.get("api"))
                 .cloned(),
             frameworks,
+            web_apps,
             server_features,
             mobile_apps,
         })
@@ -339,6 +354,9 @@ impl Workspace {
         screen: Option<&Screen>,
     ) -> Result<usize, Fail> {
         use std::time::{Duration, Instant};
+        if install && stage == "dev" {
+            self.fetch_web_tools(args, screen);
+        }
         let tools = self.tools_for(stage, install, screen)?;
         let mut running = Vec::new();
         for tool in &tools {
@@ -492,7 +510,9 @@ impl Workspace {
                                 ),
                             );
                         }
-                        install_into(&root, &format!("{framework}-cli"), version, screen)?;
+                        install_into(&root, &format!("{framework}-cli"), version, screen, || {
+                            fits(&self.listing(&program))
+                        })?;
                         let found = self.listing(&program);
                         if !fits(&found) {
                             return Err(Fail::Failed(
@@ -540,6 +560,55 @@ impl Workspace {
             }
         }
         Ok(tools)
+    }
+
+    /// Before the stages start, the `wasm-bindgen` that `hyve-serge` looks
+    /// for in the folder `hyve` keeps for itself, when `hyve` can download it
+    /// (see [`download`]). `hyve-serge` would otherwise compile it after the
+    /// page's first build, in front of the page. When it cannot be
+    /// downloaded, nothing changes: `hyve-serge` installs it as before.
+    fn fetch_web_tools(&self, args: &[&str], screen: Option<&Screen>) {
+        if !self.web_apps || !self.frameworks.contains(&"serge") || args.contains(&"--native") {
+            return;
+        }
+        let Ok(locked) = self.locked_versions() else {
+            return;
+        };
+        // The first one, as `hyve-serge` reads it.
+        let Some(wanted) = locked.iter().find(|l| l.name == "wasm-bindgen") else {
+            return;
+        };
+        let (Some(dir), true) = (tools_dir(), wanted.from_crates_io) else {
+            return;
+        };
+        let version = wanted.version.as_str();
+        // `hyve-serge`'s test: a word of `wasm-bindgen --version` is the
+        // version.
+        let fits = |program: &Path| {
+            Command::new(program)
+                .arg("--version")
+                .output()
+                .is_ok_and(|out| {
+                    String::from_utf8_lossy(&out.stdout)
+                        .split_whitespace()
+                        .any(|word| word == version)
+                })
+        };
+        let root = dir.join(format!("wasm-bindgen-cli-{version}"));
+        let program = root
+            .join("bin")
+            .join(format!("wasm-bindgen{}", std::env::consts::EXE_SUFFIX));
+        if fits(Path::new("wasm-bindgen")) || fits(&program) {
+            return;
+        }
+        download(
+            &root,
+            "wasm-bindgen-cli",
+            version,
+            screen,
+            "hyve-serge will compile it",
+            || fits(&program),
+        );
     }
 
     /// What `<program> stages` says.
@@ -591,7 +660,7 @@ impl Workspace {
                 })
             };
             if let (Some(name), Some(version)) = (field("name"), field("version")) {
-                if FRAMEWORKS.contains(&name.as_str()) {
+                if LOCKED.contains(&name.as_str()) {
                     found.push(Locked {
                         name,
                         version,
@@ -641,15 +710,27 @@ pub(crate) fn tools_dir() -> Option<PathBuf> {
     Some(home.join("hyve-tools"))
 }
 
-/// Installs `package` at exactly `version` from crates.io into `root`, with
-/// Cargo's own output. Only `hyve dev` does this, and not with
-/// `--no-install`.
+/// Installs `package` at exactly `version` into `root`: downloaded when
+/// [`download`] can and the program it gives `works`, otherwise compiled
+/// from crates.io with Cargo's own output. Only `hyve dev` does this, and
+/// not with `--no-install`.
 fn install_into(
     root: &Path,
     package: &str,
     version: &str,
     screen: Option<&Screen>,
+    works: impl Fn() -> bool,
 ) -> Result<(), Fail> {
+    if download(
+        root,
+        package,
+        version,
+        screen,
+        "compiling it instead",
+        works,
+    ) {
+        return Ok(());
+    }
     let failed = |why: String| {
         Fail::Failed(
             format!("could not install `{package}` {version}: {why}"),
@@ -707,6 +788,58 @@ fn install_into(
     } else {
         Err(failed("`cargo install` failed; its output is above".into()))
     }
+}
+
+/// Downloads the programs of `package` at `version` into `root/bin`, when
+/// its publisher releases them for this machine and `hyve` carries the
+/// archive's SHA-256 ([`prebuilt`]), and keeps them when the program `works`.
+/// Returns whether it did. When it tried and could not, it says why and
+/// what happens `instead`, and leaves nothing in `root/bin`.
+fn download(
+    root: &Path,
+    package: &str,
+    version: &str,
+    screen: Option<&Screen>,
+    instead: &str,
+    works: impl Fn() -> bool,
+) -> bool {
+    let Some(archive) = prebuilt::archive(package, version) else {
+        return false;
+    };
+    let target = archive.target;
+    match screen {
+        Some(screen) => screen.say(&format!(
+            "downloading {package} {version} ({target}), once, into {}",
+            root.display()
+        )),
+        None => eprintln!(
+            "hyve: downloading {package} {version} built for {target} into {} (only hyve uses it; `hyve dev --no-install` does not install)",
+            root.display()
+        ),
+    }
+    let started = std::time::Instant::now();
+    let why = match prebuilt::Fetcher::default().install(&archive, root) {
+        Ok(()) if works() => {
+            say(
+                screen,
+                &format!(
+                    "downloaded {package} {version} in {:.1}s; its SHA-256 matched",
+                    started.elapsed().as_secs_f64()
+                ),
+            );
+            return true;
+        }
+        Ok(()) => {
+            archive.remove_from(root);
+            "the downloaded program does not run here".to_owned()
+        }
+        Err(why) => why,
+    };
+    say(
+        screen,
+        &format!("could not download {package} {version}: {why}; {instead}"),
+    );
+    false
 }
 
 /// A line of `hyve`'s own: on the screen when there is one, otherwise on

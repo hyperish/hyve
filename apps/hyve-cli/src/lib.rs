@@ -18,6 +18,7 @@ mod help;
 mod init;
 mod ios;
 mod lint;
+mod prebuilt;
 mod screen;
 mod templates;
 mod term;

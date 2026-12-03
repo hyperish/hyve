@@ -272,7 +272,14 @@ jobs:
           fi
 
           # The web tools were installed too, and nothing was put on PATH.
+          # wasm-bindgen was downloaded, not compiled: a fallback to
+          # `cargo install` would pass the rest of this job unnoticed.
           test -x "$tools"/wasm-bindgen-cli-*/bin/wasm-bindgen
+          grep -F 'hyve: downloaded wasm-bindgen-cli' "$RUNNER_TEMP/dev.log"
+          if grep -F 'Installing wasm-bindgen-cli' "$RUNNER_TEMP/dev.log"; then
+            echo "wasm-bindgen was compiled although it could be downloaded" >&2
+            exit 1
+          fi
           rustup target list --installed | grep -Fx wasm32-unknown-unknown
           if command -v hyve-orbic || command -v wasm-bindgen; then
             echo "a tool was put on PATH" >&2
