@@ -373,47 +373,47 @@
   "build": [
     {
       "steps": [
-        0.954,
-        0.009
+        0.562,
+        0.008
       ],
-      "total": 0.963
+      "total": 0.57
     },
     {
       "steps": [
-        0.389,
+        0.405,
         0.008
       ],
-      "total": 0.397
+      "total": 0.413
     },
     {
       "steps": [
-        0.396,
+        0.409,
         0.008
       ],
-      "total": 0.404
+      "total": 0.417
     }
   ],
   "buildIncremental": [
     {
       "steps": [
-        0.495,
-        0.01
+        0.401,
+        0.008
       ],
-      "total": 0.505
+      "total": 0.409
     },
     {
       "steps": [
-        0.513,
-        0.011
+        0.402,
+        0.008
       ],
-      "total": 0.524
+      "total": 0.41
     },
     {
       "steps": [
-        0.453,
-        0.009
+        0.402,
+        0.008
       ],
-      "total": 0.462
+      "total": 0.41
     }
   ],
   "sizes": {
@@ -463,12 +463,12 @@
   },
   "load": [
     {
-      "startMs": 692.9,
-      "idleRss": 26247168,
+      "startMs": 722,
+      "idleRss": 26279936,
       "list1": {
-        "rps": 18559,
-        "p50ms": 0.048,
-        "p99ms": 0.108,
+        "rps": 17683,
+        "p50ms": 0.051,
+        "p99ms": 0.099,
         "codes": {
           "200": 3000
         },
@@ -476,71 +476,43 @@
         "errors": {}
       },
       "list64": {
-        "rps": 44315,
-        "p50ms": 1.326,
-        "p99ms": 3.236,
+        "rps": 52056,
+        "p50ms": 1.159,
+        "p99ms": 2.426,
         "codes": {
-          "200": 221619
+          "200": 260362
         },
         "non2xx": 0,
         "errors": {
-          "aborted due to deadline": 64
+          "aborted due to deadline": 62
         }
       },
-      "create1": {
-        "rps": 3551,
-        "p50ms": 0.25,
-        "p99ms": 0.747,
-        "codes": {
-          "200": 1000
-        },
-        "non2xx": 0,
-        "errors": {}
-      },
-      "create64": {
-        "rps": 4673,
-        "p50ms": 13.409,
-        "p99ms": 26.496,
-        "codes": {
-          "200": 23317
-        },
-        "non2xx": 0,
-        "errors": {
-          "aborted due to deadline": 64
-        }
-      },
-      "loadedRss": 53854208,
-      "journalMode": "delete"
-    },
-    {
-      "startMs": 16.6,
-      "idleRss": 26165248,
-      "list1": {
-        "rps": 17274,
-        "p50ms": 0.053,
-        "p99ms": 0.1,
+      "info1": {
+        "rps": 29774,
+        "p50ms": 0.031,
+        "p99ms": 0.057,
         "codes": {
           "200": 3000
         },
         "non2xx": 0,
         "errors": {}
       },
-      "list64": {
-        "rps": 54269,
-        "p50ms": 1.107,
-        "p99ms": 2.343,
+      "info64": {
+        "rps": 178002,
+        "p50ms": 0.314,
+        "p99ms": 0.725,
         "codes": {
-          "200": 271566
+          "200": 890463
         },
         "non2xx": 0,
         "errors": {
-          "aborted due to deadline": 64
+          "aborted due to deadline": 62
         }
       },
       "create1": {
-        "rps": 4187,
-        "p50ms": 0.23,
-        "p99ms": 0.346,
+        "rps": 3958,
+        "p50ms": 0.244,
+        "p99ms": 0.344,
         "codes": {
           "200": 1000
         },
@@ -548,26 +520,26 @@
         "errors": {}
       },
       "create64": {
-        "rps": 4745,
-        "p50ms": 13.294,
-        "p99ms": 25.955,
+        "rps": 4440,
+        "p50ms": 14.075,
+        "p99ms": 28.047,
         "codes": {
-          "200": 23687
+          "200": 22153
         },
         "non2xx": 0,
         "errors": {
           "aborted due to deadline": 64
         }
       },
-      "loadedRss": 54919168,
+      "loadedRss": 57114624,
       "journalMode": "delete"
     },
     {
-      "startMs": 26.4,
-      "idleRss": 26148864,
+      "startMs": 17.5,
+      "idleRss": 26083328,
       "list1": {
-        "rps": 17107,
-        "p50ms": 0.053,
+        "rps": 17447,
+        "p50ms": 0.052,
         "p99ms": 0.109,
         "codes": {
           "200": 3000
@@ -576,21 +548,43 @@
         "errors": {}
       },
       "list64": {
-        "rps": 50187,
-        "p50ms": 1.159,
-        "p99ms": 2.588,
+        "rps": 53205,
+        "p50ms": 1.131,
+        "p99ms": 2.385,
         "codes": {
-          "200": 250953
+          "200": 266225
         },
         "non2xx": 0,
         "errors": {
-          "aborted due to deadline": 63
+          "aborted due to deadline": 64
+        }
+      },
+      "info1": {
+        "rps": 29230,
+        "p50ms": 0.032,
+        "p99ms": 0.048,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "info64": {
+        "rps": 170479,
+        "p50ms": 0.328,
+        "p99ms": 0.726,
+        "codes": {
+          "200": 852875
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 60
         }
       },
       "create1": {
-        "rps": 3871,
-        "p50ms": 0.243,
-        "p99ms": 0.497,
+        "rps": 4222,
+        "p50ms": 0.229,
+        "p99ms": 0.354,
         "codes": {
           "200": 1000
         },
@@ -598,19 +592,93 @@
         "errors": {}
       },
       "create64": {
-        "rps": 4649,
-        "p50ms": 13.497,
-        "p99ms": 26.813,
+        "rps": 4806,
+        "p50ms": 13.072,
+        "p99ms": 25.708,
         "codes": {
-          "200": 23201
+          "200": 23988
         },
         "non2xx": 0,
         "errors": {
           "aborted due to deadline": 64
         }
       },
-      "loadedRss": 53411840,
+      "loadedRss": 55885824,
+      "journalMode": "delete"
+    },
+    {
+      "startMs": 18.6,
+      "idleRss": 26132480,
+      "list1": {
+        "rps": 17849,
+        "p50ms": 0.051,
+        "p99ms": 0.11,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "list64": {
+        "rps": 53378,
+        "p50ms": 1.128,
+        "p99ms": 2.378,
+        "codes": {
+          "200": 266958
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 60
+        }
+      },
+      "info1": {
+        "rps": 31731,
+        "p50ms": 0.029,
+        "p99ms": 0.045,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "info64": {
+        "rps": 169326,
+        "p50ms": 0.329,
+        "p99ms": 0.724,
+        "codes": {
+          "200": 847163
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 58
+        }
+      },
+      "create1": {
+        "rps": 3954,
+        "p50ms": 0.254,
+        "p99ms": 0.372,
+        "codes": {
+          "200": 1000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "create64": {
+        "rps": 4852,
+        "p50ms": 12.904,
+        "p99ms": 25.5,
+        "codes": {
+          "200": 24216
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "loadedRss": 57868288,
       "journalMode": "delete"
     }
-  ]
+  ],
+  "buildErrors": [],
+  "note": "build, buildIncremental, buildErrors, load, sizes.page and sizes.server come from a later `--phases build,load` run (the first run counted stale page assets and had no /v1/info load test); sizes.footprint is the first run's, after dev and the builds."
 }

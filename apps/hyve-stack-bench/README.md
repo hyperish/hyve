@@ -50,7 +50,7 @@ changes the CLI and the template (web only by default).
 | `accept` | `accept.mjs` against the dev server, with the rate limit at 20. |
 | `warm` | Stop dev and start it again, unchanged, to the same ready point; the idle memory of the whole dev process tree 5 s later. |
 | `edit` | With dev running and the page open: change the heading and wait until the open page shows it (no manual reload); change the `/v1/info` message and poll until the API returns it. Each round waits for every rebuild to finish first. |
-| `build` | Clean production build (dependencies already compiled or installed), then the same after a one-line UI change; the shipped page (raw, gzip -9, brotli 11), the server, and the dependency footprint. |
+| `build` | The first release build (dependencies installed or downloaded, but for hyperish their release builds not yet compiled), then a rebuild after a one-line UI change, the cost of each later deploy; the shipped page (raw, gzip -9, brotli 11), the server, and the dependency footprint. |
 | `load` | The production API server on a fresh database with 100 notes: start time, idle memory, and `oha` for list and create at 1 and 64 connections, every response checked to be 2xx. |
 
 ## Rerun

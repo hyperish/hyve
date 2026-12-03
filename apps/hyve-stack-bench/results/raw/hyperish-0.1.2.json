@@ -386,47 +386,47 @@
   "build": [
     {
       "steps": [
-        29.489,
-        22.795
+        29.562,
+        22.779
       ],
-      "total": 52.284
+      "total": 52.341
     },
     {
       "steps": [
-        28.006,
-        21
+        30.052,
+        25.178
       ],
-      "total": 49.006
+      "total": 55.23
     },
     {
       "steps": [
-        27.093,
-        20.809
+        28.532,
+        25.173
       ],
-      "total": 47.902
+      "total": 53.705
     }
   ],
   "buildIncremental": [
     {
       "steps": [
-        2.165,
-        3.359
+        2.562,
+        3.429
       ],
-      "total": 5.524
+      "total": 5.991
     },
     {
       "steps": [
-        2.184,
-        3.406
-      ],
-      "total": 5.59
-    },
-    {
-      "steps": [
-        2.232,
-        3.365
+        2.203,
+        3.394
       ],
       "total": 5.597
+    },
+    {
+      "steps": [
+        2.185,
+        3.477
+      ],
+      "total": 5.662
     }
   ],
   "sizes": {
@@ -439,144 +439,48 @@
           "brotli": 1076
         },
         {
-          "file": "assets/0aa9cfa15f3bb6711a2aff547bb0d5f53acf8b7a0ad4b95d9ce67c36d5ffbad5/app_bg.wasm",
-          "raw": 677051,
-          "gzip": 192498,
-          "brotli": 149474
-        },
-        {
-          "file": "assets/13feb70862e1b7d696b54d6b3b594f20b59b51910228d478fde25f3dbadd3b95/serge-bootstrap-0.mjs",
-          "raw": 215,
-          "gzip": 183,
-          "brotli": 156
-        },
-        {
-          "file": "assets/19c63049b8020fb92e6c6082388e8aae7dca564fc4c5275810a1b6a40a40cdf1/serge-bootstrap-0.mjs",
+          "file": "assets/e276264d0a37164c53a40252281b84ad9716cf81b5381ec7aa7f6b79ccc17f83/serge-bootstrap-0.mjs",
           "raw": 215,
           "gzip": 187,
           "brotli": 158
         },
         {
-          "file": "assets/22cf5ee9c172613d416a271765160d048f7fbd0b709e3dacbeef99ff8700bc7a/app.js",
-          "raw": 44545,
-          "gzip": 8183,
-          "brotli": 6986
+          "file": "assets/f48f57c3901bb6124f6d49917200ee62339e43d0460be20c44b568a03ea2e768/app_bg.wasm",
+          "raw": 677049,
+          "gzip": 192498,
+          "brotli": 149474
         },
         {
-          "file": "assets/38db5a7aabb977cebffda1924f4dd0ffad7135c59bc72f3b709dd77a46a794c1/app.js",
-          "raw": 44545,
-          "gzip": 8184,
-          "brotli": 6977
-        },
-        {
-          "file": "assets/8398ba27590996932e2378de2d3149300202a81191413885a0514d2bb8459871/serge-bootstrap-0.mjs",
-          "raw": 215,
-          "gzip": 186,
-          "brotli": 158
-        },
-        {
-          "file": "assets/88f0bee11accde2ac156a28d81e95ca45176b97c192d570f0a27755ced7dea04/app.js",
-          "raw": 44545,
-          "gzip": 8185,
-          "brotli": 6993
-        },
-        {
-          "file": "assets/a31f1c5250436a2eaf3ddf89eecf5ca11fcc0b5f930cf9082c3c24eed4289703/serge-bootstrap-0.mjs",
-          "raw": 215,
-          "gzip": 188,
-          "brotli": 158
-        },
-        {
-          "file": "assets/b07edb1ba5a3cc0feef26392be2877cd9f7fd91d1258e80e5d2bf912360c622c/app_bg.wasm",
-          "raw": 677051,
-          "gzip": 192502,
-          "brotli": 149560
-        },
-        {
-          "file": "assets/b3de03afea9dc7ba185cf885dc9e7f7fb20a0c6b9f9740609ef94d7051a113d6/app_bg.wasm",
-          "raw": 677050,
-          "gzip": 192504,
-          "brotli": 149646
-        },
-        {
-          "file": "assets/b3e96084ad5fd994af5e429e7eae078092b9a18df16766793278986c06fbba52/app_bg.wasm",
-          "raw": 677050,
-          "gzip": 192497,
-          "brotli": 149645
-        },
-        {
-          "file": "assets/e5f4b2309c8adf07d06250691bc9eb0dec1a8d5a17078a8b8e3587fad55d9ea5/app.js",
+          "file": "assets/f5a3186f0994b2b5547dd9f1051fd9ca2d0231f2cd8464083e536136e66115c7/app.js",
           "raw": 44545,
           "gzip": 8187,
           "brotli": 6973
         },
         {
-          "file": "assets/f0f299d6a7ddfdc94e224f5e56fe4777dad775f91d68cc0261ccc721d003d040/serge-bootstrap-0.mjs",
-          "raw": 215,
-          "gzip": 187,
-          "brotli": 159
-        },
-        {
-          "file": "assets/f56a20a81c474fb51113579e8e78968beedee7979e538961bcf0d782c07a0dbd/app.js",
-          "raw": 44545,
-          "gzip": 8187,
-          "brotli": 6978
-        },
-        {
-          "file": "assets/f936c6528012d24113341523295f09586deae435d0ae2e66d7475ef81330f7de/app_bg.wasm",
-          "raw": 677051,
-          "gzip": 192503,
-          "brotli": 149478
-        },
-        {
           "file": "index.html",
           "raw": 440,
-          "gzip": 322,
-          "brotli": 204
+          "gzip": 319,
+          "brotli": 196
         },
         {
-          "file": "pages/01M8WTQCDDHVNWF3VCA88YC15G/shell.html",
+          "file": "pages/01M8WVG1X2MQEKW9DH6PKPX2H7/shell.html",
           "raw": 440,
-          "gzip": 322,
-          "brotli": 200
-        },
-        {
-          "file": "pages/01M8WTRV6CCWQZTVWE4K7GR9Y6/shell.html",
-          "raw": 440,
-          "gzip": 322,
-          "brotli": 198
-        },
-        {
-          "file": "pages/01M8WTS0K131ESBG50THZETB53/shell.html",
-          "raw": 440,
-          "gzip": 321,
-          "brotli": 194
-        },
-        {
-          "file": "pages/01M8WTS61QPGBE70JKV9XKEFNX/shell.html",
-          "raw": 440,
-          "gzip": 322,
-          "brotli": 203
-        },
-        {
-          "file": "pages/01M8WTSBGVJ0NM88G445Z2QM1C/shell.html",
-          "raw": 440,
-          "gzip": 322,
-          "brotli": 204
+          "gzip": 319,
+          "brotli": 196
         },
         {
           "file": "serge-bundle.json",
           "raw": 1652,
-          "gzip": 506,
-          "brotli": 444
+          "gzip": 507,
+          "brotli": 448
         }
       ],
-      "raw": 3616471,
-      "gzip": 1008088,
-      "brotli": 786222,
-      "codeRaw": 3612619,
-      "codeGzip": 1005973,
-      "codeBrotli": 784779
+      "raw": 727467,
+      "gzip": 203307,
+      "brotli": 158521,
+      "codeRaw": 725375,
+      "codeGzip": 202481,
+      "codeBrotli": 157877
     },
     "server": {
       "binary": 8897488
@@ -592,12 +496,12 @@
   },
   "load": [
     {
-      "startMs": 332.6,
-      "idleRss": 12795904,
+      "startMs": 327.6,
+      "idleRss": 12664832,
       "list1": {
-        "rps": 8652,
-        "p50ms": 0.108,
-        "p99ms": 0.184,
+        "rps": 8470,
+        "p50ms": 0.111,
+        "p99ms": 0.192,
         "codes": {
           "200": 3000
         },
@@ -605,21 +509,43 @@
         "errors": {}
       },
       "list64": {
-        "rps": 7476,
-        "p50ms": 8.347,
-        "p99ms": 13.593,
+        "rps": 7336,
+        "p50ms": 8.54,
+        "p99ms": 13.328,
         "codes": {
-          "200": 37344
+          "200": 36643
         },
         "non2xx": 0,
         "errors": {
           "aborted due to deadline": 64
         }
       },
+      "info1": {
+        "rps": 23413,
+        "p50ms": 0.036,
+        "p99ms": 0.092,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "info64": {
+        "rps": 133348,
+        "p50ms": 0.472,
+        "p99ms": 0.619,
+        "codes": {
+          "200": 667017
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 60
+        }
+      },
       "create1": {
-        "rps": 3327,
-        "p50ms": 0.293,
-        "p99ms": 0.395,
+        "rps": 3970,
+        "p50ms": 0.245,
+        "p99ms": 0.353,
         "codes": {
           "200": 1000
         },
@@ -627,27 +553,99 @@
         "errors": {}
       },
       "create64": {
-        "rps": 4175,
-        "p50ms": 13.003,
-        "p99ms": 17.788,
+        "rps": 4213,
+        "p50ms": 12.602,
+        "p99ms": 21.195,
         "codes": {
-          "200": 20826
+          "200": 21022
         },
         "non2xx": 0,
         "errors": {
           "aborted due to deadline": 64
         }
       },
-      "loadedRss": 20103168,
+      "loadedRss": 21381120,
       "journalMode": "delete"
     },
     {
-      "startMs": 7.8,
+      "startMs": 16.1,
+      "idleRss": 12681216,
+      "list1": {
+        "rps": 8722,
+        "p50ms": 0.109,
+        "p99ms": 0.176,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "list64": {
+        "rps": 7884,
+        "p50ms": 7.905,
+        "p99ms": 13.077,
+        "codes": {
+          "200": 39375
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "info1": {
+        "rps": 23646,
+        "p50ms": 0.037,
+        "p99ms": 0.088,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "info64": {
+        "rps": 135618,
+        "p50ms": 0.469,
+        "p99ms": 0.577,
+        "codes": {
+          "200": 678426
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 60
+        }
+      },
+      "create1": {
+        "rps": 3908,
+        "p50ms": 0.249,
+        "p99ms": 0.363,
+        "codes": {
+          "200": 1000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "create64": {
+        "rps": 4266,
+        "p50ms": 12.737,
+        "p99ms": 16.137,
+        "codes": {
+          "200": 21276
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "loadedRss": 21331968,
+      "journalMode": "delete"
+    },
+    {
+      "startMs": 16,
       "idleRss": 12746752,
       "list1": {
-        "rps": 8573,
-        "p50ms": 0.113,
-        "p99ms": 0.178,
+        "rps": 8810,
+        "p50ms": 0.109,
+        "p99ms": 0.181,
         "codes": {
           "200": 3000
         },
@@ -655,71 +653,43 @@
         "errors": {}
       },
       "list64": {
-        "rps": 7603,
-        "p50ms": 8.215,
-        "p99ms": 13.304,
+        "rps": 7164,
+        "p50ms": 8.733,
+        "p99ms": 13.678,
         "codes": {
-          "200": 37977
+          "200": 35792
         },
         "non2xx": 0,
         "errors": {
           "aborted due to deadline": 64
         }
       },
-      "create1": {
-        "rps": 3390,
-        "p50ms": 0.286,
-        "p99ms": 0.434,
-        "codes": {
-          "200": 1000
-        },
-        "non2xx": 0,
-        "errors": {}
-      },
-      "create64": {
-        "rps": 4243,
-        "p50ms": 12.835,
-        "p99ms": 15.975,
-        "codes": {
-          "200": 21162
-        },
-        "non2xx": 0,
-        "errors": {
-          "aborted due to deadline": 64
-        }
-      },
-      "loadedRss": 19824640,
-      "journalMode": "delete"
-    },
-    {
-      "startMs": 16.5,
-      "idleRss": 12648448,
-      "list1": {
-        "rps": 8465,
-        "p50ms": 0.114,
-        "p99ms": 0.185,
+      "info1": {
+        "rps": 23119,
+        "p50ms": 0.037,
+        "p99ms": 0.089,
         "codes": {
           "200": 3000
         },
         "non2xx": 0,
         "errors": {}
       },
-      "list64": {
-        "rps": 6969,
-        "p50ms": 9.01,
-        "p99ms": 13.509,
+      "info64": {
+        "rps": 135631,
+        "p50ms": 0.469,
+        "p99ms": 0.578,
         "codes": {
-          "200": 34806
+          "200": 678521
         },
         "non2xx": 0,
         "errors": {
-          "aborted due to deadline": 64
+          "aborted due to deadline": 61
         }
       },
       "create1": {
-        "rps": 3181,
-        "p50ms": 0.297,
-        "p99ms": 0.522,
+        "rps": 3926,
+        "p50ms": 0.246,
+        "p99ms": 0.399,
         "codes": {
           "200": 1000
         },
@@ -727,19 +697,21 @@
         "errors": {}
       },
       "create64": {
-        "rps": 3938,
-        "p50ms": 13.804,
-        "p99ms": 18.441,
+        "rps": 3690,
+        "p50ms": 13.647,
+        "p99ms": 43.679,
         "codes": {
-          "200": 19639
+          "200": 18396
         },
         "non2xx": 0,
         "errors": {
           "aborted due to deadline": 64
         }
       },
-      "loadedRss": 19283968,
+      "loadedRss": 21659648,
       "journalMode": "delete"
     }
-  ]
+  ],
+  "buildErrors": [],
+  "note": "build, buildIncremental, buildErrors, load, sizes.page and sizes.server come from a later `--phases build,load` run (the first run counted stale page assets and had no /v1/info load test); sizes.footprint is the first run's, after dev and the builds."
 }
