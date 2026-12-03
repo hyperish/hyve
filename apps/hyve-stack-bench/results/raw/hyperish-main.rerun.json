@@ -1,0 +1,321 @@
+{
+  "stack": "hyperish-main",
+  "machine": {
+    "cpu": "Apple M5 Pro",
+    "cores": 15,
+    "memGB": 24,
+    "os": "Darwin 27.2.0",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "bun": "1.4.5",
+    "node": "v26.14.0",
+    "loadavg": [
+      10.91,
+      13.21,
+      11.04
+    ]
+  },
+  "ports": {
+    "api": 4517,
+    "page": 4518
+  },
+  "buildErrors": [
+    {
+      "command": "hyve build",
+      "message": "error: building production bundle: metadata.serge.export must name an app binary"
+    }
+  ],
+  "build": [
+    {
+      "steps": [
+        null,
+        29.762
+      ],
+      "total": null
+    },
+    {
+      "steps": [
+        null,
+        28.945
+      ],
+      "total": null
+    },
+    {
+      "steps": [
+        null,
+        32.432
+      ],
+      "total": null
+    }
+  ],
+  "buildIncremental": [
+    {
+      "steps": [
+        null,
+        3.927
+      ],
+      "total": null
+    },
+    {
+      "steps": [
+        null,
+        3.944
+      ],
+      "total": null
+    },
+    {
+      "steps": [
+        null,
+        4.015
+      ],
+      "total": null
+    }
+  ],
+  "footprintBeforeFinalBuild": {
+    "target": 1292414976,
+    "cargoHome": 905629696,
+    "registryCache": 96575488,
+    "registrySrc": 730243072,
+    "git": 2768896,
+    "tools": 37814272
+  },
+  "sizes": {
+    "page": {
+      "files": [],
+      "raw": 0,
+      "gzip": 0,
+      "brotli": 0,
+      "codeRaw": 0,
+      "codeGzip": 0,
+      "codeBrotli": 0
+    },
+    "server": {
+      "binary": 8897488
+    },
+    "footprint": {
+      "target": 1292414976,
+      "cargoHome": 905629696,
+      "registryCache": 96575488,
+      "registrySrc": 730243072,
+      "git": 2768896,
+      "tools": 37814272
+    }
+  },
+  "load": [
+    {
+      "startMs": 312.9,
+      "idleRss": 12795904,
+      "list1": {
+        "rps": 4579,
+        "p50ms": 0.162,
+        "p99ms": 1.75,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "list64": {
+        "rps": 8396,
+        "p50ms": 7.403,
+        "p99ms": 13.031,
+        "codes": {
+          "200": 41952
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "info1": {
+        "rps": 15535,
+        "p50ms": 0.058,
+        "p99ms": 0.25,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "info64": {
+        "rps": 128938,
+        "p50ms": 0.467,
+        "p99ms": 1.348,
+        "codes": {
+          "200": 644833
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 60
+        }
+      },
+      "create1": {
+        "rps": 2483,
+        "p50ms": 0.369,
+        "p99ms": 0.918,
+        "codes": {
+          "200": 1000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "create64": {
+        "rps": 2908,
+        "p50ms": 16.594,
+        "p99ms": 87.985,
+        "codes": {
+          "200": 14488
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "loadedRss": 21790720,
+      "journalMode": "delete"
+    },
+    {
+      "startMs": 16.2,
+      "idleRss": 12681216,
+      "list1": {
+        "rps": 8694,
+        "p50ms": 0.11,
+        "p99ms": 0.179,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "list64": {
+        "rps": 7240,
+        "p50ms": 8.641,
+        "p99ms": 13.737,
+        "codes": {
+          "200": 36152
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "info1": {
+        "rps": 23526,
+        "p50ms": 0.037,
+        "p99ms": 0.086,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "info64": {
+        "rps": 135001,
+        "p50ms": 0.471,
+        "p99ms": 0.581,
+        "codes": {
+          "200": 675511
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 63
+        }
+      },
+      "create1": {
+        "rps": 3982,
+        "p50ms": 0.243,
+        "p99ms": 0.344,
+        "codes": {
+          "200": 1000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "create64": {
+        "rps": 3700,
+        "p50ms": 13.043,
+        "p99ms": 73.385,
+        "codes": {
+          "200": 18451
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "loadedRss": 21692416,
+      "journalMode": "delete"
+    },
+    {
+      "startMs": 8.2,
+      "idleRss": 12795904,
+      "list1": {
+        "rps": 8735,
+        "p50ms": 0.11,
+        "p99ms": 0.187,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "list64": {
+        "rps": 7644,
+        "p50ms": 8.141,
+        "p99ms": 13.879,
+        "codes": {
+          "200": 38178
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "info1": {
+        "rps": 16253,
+        "p50ms": 0.053,
+        "p99ms": 0.167,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "info64": {
+        "rps": 135142,
+        "p50ms": 0.469,
+        "p99ms": 0.736,
+        "codes": {
+          "200": 676277
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 62
+        }
+      },
+      "create1": {
+        "rps": 3509,
+        "p50ms": 0.273,
+        "p99ms": 0.459,
+        "codes": {
+          "200": 1000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "create64": {
+        "rps": 3410,
+        "p50ms": 14.306,
+        "p99ms": 44.458,
+        "codes": {
+          "200": 16997
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "loadedRss": 22020096,
+      "journalMode": "delete"
+    }
+  ]
+}

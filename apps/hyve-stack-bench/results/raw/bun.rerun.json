@@ -1,0 +1,336 @@
+{
+  "stack": "bun",
+  "machine": {
+    "cpu": "Apple M5 Pro",
+    "cores": 15,
+    "memGB": 24,
+    "os": "Darwin 27.2.0",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "bun": "1.4.5",
+    "node": "v26.14.0",
+    "loadavg": [
+      7.29,
+      10.06,
+      9.25
+    ]
+  },
+  "ports": {
+    "api": 4517,
+    "page": 4518
+  },
+  "buildErrors": [],
+  "build": [
+    {
+      "steps": [
+        0.562,
+        0.008
+      ],
+      "total": 0.57
+    },
+    {
+      "steps": [
+        0.405,
+        0.008
+      ],
+      "total": 0.413
+    },
+    {
+      "steps": [
+        0.409,
+        0.008
+      ],
+      "total": 0.417
+    }
+  ],
+  "buildIncremental": [
+    {
+      "steps": [
+        0.401,
+        0.008
+      ],
+      "total": 0.409
+    },
+    {
+      "steps": [
+        0.402,
+        0.008
+      ],
+      "total": 0.41
+    },
+    {
+      "steps": [
+        0.402,
+        0.008
+      ],
+      "total": 0.41
+    }
+  ],
+  "footprintBeforeFinalBuild": {
+    "nodeModules": 106205184,
+    "bunCache": 122785792,
+    "tmp": 1191936
+  },
+  "sizes": {
+    "page": {
+      "files": [
+        {
+          "file": "assets/index-BKjdr7A9.js",
+          "raw": 219987,
+          "gzip": 68013,
+          "brotli": 58604
+        },
+        {
+          "file": "assets/index-CuopzGqv.css",
+          "raw": 774,
+          "gzip": 413,
+          "brotli": 324
+        },
+        {
+          "file": "favicon.svg",
+          "raw": 9522,
+          "gzip": 1499,
+          "brotli": 1237
+        },
+        {
+          "file": "index.html",
+          "raw": 455,
+          "gzip": 291,
+          "brotli": 173
+        }
+      ],
+      "raw": 230738,
+      "gzip": 70216,
+      "brotli": 60338,
+      "codeRaw": 221216,
+      "codeGzip": 68717,
+      "codeBrotli": 59101
+    },
+    "server": {
+      "compiledBinary": 89176578,
+      "bundle": 23703
+    },
+    "footprint": {
+      "nodeModules": 106205184,
+      "bunCache": 122785792,
+      "tmp": 1196032
+    }
+  },
+  "load": [
+    {
+      "startMs": 722,
+      "idleRss": 26279936,
+      "list1": {
+        "rps": 17683,
+        "p50ms": 0.051,
+        "p99ms": 0.099,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "list64": {
+        "rps": 52056,
+        "p50ms": 1.159,
+        "p99ms": 2.426,
+        "codes": {
+          "200": 260362
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 62
+        }
+      },
+      "info1": {
+        "rps": 29774,
+        "p50ms": 0.031,
+        "p99ms": 0.057,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "info64": {
+        "rps": 178002,
+        "p50ms": 0.314,
+        "p99ms": 0.725,
+        "codes": {
+          "200": 890463
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 62
+        }
+      },
+      "create1": {
+        "rps": 3958,
+        "p50ms": 0.244,
+        "p99ms": 0.344,
+        "codes": {
+          "200": 1000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "create64": {
+        "rps": 4440,
+        "p50ms": 14.075,
+        "p99ms": 28.047,
+        "codes": {
+          "200": 22153
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "loadedRss": 57114624,
+      "journalMode": "delete"
+    },
+    {
+      "startMs": 17.5,
+      "idleRss": 26083328,
+      "list1": {
+        "rps": 17447,
+        "p50ms": 0.052,
+        "p99ms": 0.109,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "list64": {
+        "rps": 53205,
+        "p50ms": 1.131,
+        "p99ms": 2.385,
+        "codes": {
+          "200": 266225
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "info1": {
+        "rps": 29230,
+        "p50ms": 0.032,
+        "p99ms": 0.048,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "info64": {
+        "rps": 170479,
+        "p50ms": 0.328,
+        "p99ms": 0.726,
+        "codes": {
+          "200": 852875
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 60
+        }
+      },
+      "create1": {
+        "rps": 4222,
+        "p50ms": 0.229,
+        "p99ms": 0.354,
+        "codes": {
+          "200": 1000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "create64": {
+        "rps": 4806,
+        "p50ms": 13.072,
+        "p99ms": 25.708,
+        "codes": {
+          "200": 23988
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "loadedRss": 55885824,
+      "journalMode": "delete"
+    },
+    {
+      "startMs": 18.6,
+      "idleRss": 26132480,
+      "list1": {
+        "rps": 17849,
+        "p50ms": 0.051,
+        "p99ms": 0.11,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "list64": {
+        "rps": 53378,
+        "p50ms": 1.128,
+        "p99ms": 2.378,
+        "codes": {
+          "200": 266958
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 60
+        }
+      },
+      "info1": {
+        "rps": 31731,
+        "p50ms": 0.029,
+        "p99ms": 0.045,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "info64": {
+        "rps": 169326,
+        "p50ms": 0.329,
+        "p99ms": 0.724,
+        "codes": {
+          "200": 847163
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 58
+        }
+      },
+      "create1": {
+        "rps": 3954,
+        "p50ms": 0.254,
+        "p99ms": 0.372,
+        "codes": {
+          "200": 1000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "create64": {
+        "rps": 4852,
+        "p50ms": 12.904,
+        "p99ms": 25.5,
+        "codes": {
+          "200": 24216
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "loadedRss": 57868288,
+      "journalMode": "delete"
+    }
+  ]
+}

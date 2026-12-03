@@ -1,0 +1,359 @@
+{
+  "stack": "hyperish-0.1.2",
+  "machine": {
+    "cpu": "Apple M5 Pro",
+    "cores": 15,
+    "memGB": 24,
+    "os": "Darwin 27.2.0",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "bun": "1.4.5",
+    "node": "v26.14.0",
+    "loadavg": [
+      6.04,
+      9.19,
+      8.99
+    ]
+  },
+  "ports": {
+    "api": 4517,
+    "page": 4518
+  },
+  "buildErrors": [],
+  "build": [
+    {
+      "steps": [
+        29.562,
+        22.779
+      ],
+      "total": 52.341
+    },
+    {
+      "steps": [
+        30.052,
+        25.178
+      ],
+      "total": 55.23
+    },
+    {
+      "steps": [
+        28.532,
+        25.173
+      ],
+      "total": 53.705
+    }
+  ],
+  "buildIncremental": [
+    {
+      "steps": [
+        2.562,
+        3.429
+      ],
+      "total": 5.991
+    },
+    {
+      "steps": [
+        2.203,
+        3.394
+      ],
+      "total": 5.597
+    },
+    {
+      "steps": [
+        2.185,
+        3.477
+      ],
+      "total": 5.662
+    }
+  ],
+  "footprintBeforeFinalBuild": {
+    "target": 1659031552,
+    "cargoHome": 902107136,
+    "registryCache": 96595968,
+    "registrySrc": 730390528,
+    "git": 0,
+    "tools": 37613568
+  },
+  "sizes": {
+    "page": {
+      "files": [
+        {
+          "file": "assets/09dbe5bd201a5a96c2c29e2033aaa414b50ea411bf8f8fb1854d13037346855f/inline0.js",
+          "raw": 3126,
+          "gzip": 1290,
+          "brotli": 1076
+        },
+        {
+          "file": "assets/e276264d0a37164c53a40252281b84ad9716cf81b5381ec7aa7f6b79ccc17f83/serge-bootstrap-0.mjs",
+          "raw": 215,
+          "gzip": 187,
+          "brotli": 158
+        },
+        {
+          "file": "assets/f48f57c3901bb6124f6d49917200ee62339e43d0460be20c44b568a03ea2e768/app_bg.wasm",
+          "raw": 677049,
+          "gzip": 192498,
+          "brotli": 149474
+        },
+        {
+          "file": "assets/f5a3186f0994b2b5547dd9f1051fd9ca2d0231f2cd8464083e536136e66115c7/app.js",
+          "raw": 44545,
+          "gzip": 8187,
+          "brotli": 6973
+        },
+        {
+          "file": "index.html",
+          "raw": 440,
+          "gzip": 319,
+          "brotli": 196
+        },
+        {
+          "file": "pages/01M8WVG1X2MQEKW9DH6PKPX2H7/shell.html",
+          "raw": 440,
+          "gzip": 319,
+          "brotli": 196
+        },
+        {
+          "file": "serge-bundle.json",
+          "raw": 1652,
+          "gzip": 507,
+          "brotli": 448
+        }
+      ],
+      "raw": 727467,
+      "gzip": 203307,
+      "brotli": 158521,
+      "codeRaw": 725375,
+      "codeGzip": 202481,
+      "codeBrotli": 157877
+    },
+    "server": {
+      "binary": 8897488
+    },
+    "footprint": {
+      "target": 1656832000,
+      "cargoHome": 902107136,
+      "registryCache": 96595968,
+      "registrySrc": 730390528,
+      "git": 0,
+      "tools": 37613568
+    }
+  },
+  "load": [
+    {
+      "startMs": 327.6,
+      "idleRss": 12664832,
+      "list1": {
+        "rps": 8470,
+        "p50ms": 0.111,
+        "p99ms": 0.192,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "list64": {
+        "rps": 7336,
+        "p50ms": 8.54,
+        "p99ms": 13.328,
+        "codes": {
+          "200": 36643
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "info1": {
+        "rps": 23413,
+        "p50ms": 0.036,
+        "p99ms": 0.092,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "info64": {
+        "rps": 133348,
+        "p50ms": 0.472,
+        "p99ms": 0.619,
+        "codes": {
+          "200": 667017
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 60
+        }
+      },
+      "create1": {
+        "rps": 3970,
+        "p50ms": 0.245,
+        "p99ms": 0.353,
+        "codes": {
+          "200": 1000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "create64": {
+        "rps": 4213,
+        "p50ms": 12.602,
+        "p99ms": 21.195,
+        "codes": {
+          "200": 21022
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "loadedRss": 21381120,
+      "journalMode": "delete"
+    },
+    {
+      "startMs": 16.1,
+      "idleRss": 12681216,
+      "list1": {
+        "rps": 8722,
+        "p50ms": 0.109,
+        "p99ms": 0.176,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "list64": {
+        "rps": 7884,
+        "p50ms": 7.905,
+        "p99ms": 13.077,
+        "codes": {
+          "200": 39375
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "info1": {
+        "rps": 23646,
+        "p50ms": 0.037,
+        "p99ms": 0.088,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "info64": {
+        "rps": 135618,
+        "p50ms": 0.469,
+        "p99ms": 0.577,
+        "codes": {
+          "200": 678426
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 60
+        }
+      },
+      "create1": {
+        "rps": 3908,
+        "p50ms": 0.249,
+        "p99ms": 0.363,
+        "codes": {
+          "200": 1000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "create64": {
+        "rps": 4266,
+        "p50ms": 12.737,
+        "p99ms": 16.137,
+        "codes": {
+          "200": 21276
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "loadedRss": 21331968,
+      "journalMode": "delete"
+    },
+    {
+      "startMs": 16,
+      "idleRss": 12746752,
+      "list1": {
+        "rps": 8810,
+        "p50ms": 0.109,
+        "p99ms": 0.181,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "list64": {
+        "rps": 7164,
+        "p50ms": 8.733,
+        "p99ms": 13.678,
+        "codes": {
+          "200": 35792
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "info1": {
+        "rps": 23119,
+        "p50ms": 0.037,
+        "p99ms": 0.089,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "info64": {
+        "rps": 135631,
+        "p50ms": 0.469,
+        "p99ms": 0.578,
+        "codes": {
+          "200": 678521
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 61
+        }
+      },
+      "create1": {
+        "rps": 3926,
+        "p50ms": 0.246,
+        "p99ms": 0.399,
+        "codes": {
+          "200": 1000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "create64": {
+        "rps": 3690,
+        "p50ms": 13.647,
+        "p99ms": 43.679,
+        "codes": {
+          "200": 18396
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "loadedRss": 21659648,
+      "journalMode": "delete"
+    }
+  ]
+}

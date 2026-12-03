@@ -1,0 +1,603 @@
+{
+  "stack": "bun",
+  "machine": {
+    "cpu": "Apple M5 Pro",
+    "cores": 15,
+    "memGB": 24,
+    "os": "Darwin 27.2.0",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "bun": "1.4.5",
+    "node": "v26.14.0",
+    "loadavg": [
+      2.45,
+      5.73,
+      8.41
+    ]
+  },
+  "ports": {
+    "api": 4627,
+    "page": 4628
+  },
+  "screenshot": "$WORK/bench/results/screens/race-bun.png",
+  "accept": {
+    "ok": true,
+    "results": [
+      {
+        "rule": 3,
+        "ok": true,
+        "detail": "GET /v1/notes → 200"
+      },
+      {
+        "rule": 4,
+        "ok": true,
+        "detail": "POST → 200 {\"data\":{\"id\":\"6f2cf7bc-b6f1-4d1b-a3f3-8865bcd1f542\",\"title\":\"api mx6ynbob\"}}"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "120 emoji (code points) → 200"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "empty → 400 invalid_request"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "121 chars → 400 invalid_request"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "121 emoji → 400 invalid_request"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "number → 400 invalid_request"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "no title → 400 invalid_request"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "not JSON → 400 invalid_request"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "rows 3 → 5 (2 valid creates)"
+      },
+      {
+        "rule": 3,
+        "ok": true,
+        "detail": "creation order"
+      },
+      {
+        "rule": 7,
+        "ok": true,
+        "detail": "GET /v1/info → {\"data\":{\"message\":\"notes api v1\"}}"
+      },
+      {
+        "rule": 9,
+        "ok": true,
+        "detail": "heading Notes"
+      },
+      {
+        "rule": 10,
+        "ok": true,
+        "detail": "5 titles shown in order"
+      },
+      {
+        "rule": 11,
+        "ok": true,
+        "detail": "one field with placeholder Title"
+      },
+      {
+        "rule": 11,
+        "ok": true,
+        "detail": "Enter creates"
+      },
+      {
+        "rule": 12,
+        "ok": true,
+        "detail": "field emptied after Enter"
+      },
+      {
+        "rule": 11,
+        "ok": true,
+        "detail": "Add button creates"
+      },
+      {
+        "rule": 12,
+        "ok": true,
+        "detail": "field emptied after Add"
+      },
+      {
+        "rule": 13,
+        "ok": true,
+        "detail": "refusal message for 0 chars: The title must be 1 to 120 characters long (got 0)."
+      },
+      {
+        "rule": 13,
+        "ok": true,
+        "detail": "refusal message for 121 chars: The title must be 1 to 120 characters long (got 121)."
+      },
+      {
+        "rule": 13,
+        "ok": true,
+        "detail": "rows 5 → 7 (2 page creates)"
+      },
+      {
+        "rule": 10,
+        "ok": true,
+        "detail": "page creates still listed after reload"
+      },
+      {
+        "rule": 6,
+        "ok": true,
+        "detail": "12 creates accepted in the window (limit 20), then 429 rate_limited"
+      },
+      {
+        "rule": 6,
+        "ok": true,
+        "detail": "GET after the limit → 200"
+      }
+    ]
+  },
+  "warm": [
+    {
+      "ready": 0.252,
+      "page": 0.166,
+      "api": 0.171,
+      "devRss": 205504512,
+      "devProcs": [
+        {
+          "comm": "bun",
+          "rss": 5947392
+        },
+        {
+          "comm": "bun",
+          "rss": 16809984
+        },
+        {
+          "comm": "bun",
+          "rss": 32194560
+        },
+        {
+          "comm": "node",
+          "rss": 150552576
+        }
+      ]
+    },
+    {
+      "ready": 0.253,
+      "page": 0.163,
+      "api": 0.167,
+      "devRss": 204832768,
+      "devProcs": [
+        {
+          "comm": "bun",
+          "rss": 5947392
+        },
+        {
+          "comm": "bun",
+          "rss": 16859136
+        },
+        {
+          "comm": "bun",
+          "rss": 30916608
+        },
+        {
+          "comm": "node",
+          "rss": 151109632
+        }
+      ]
+    },
+    {
+      "ready": 0.255,
+      "page": 0.167,
+      "api": 0.171,
+      "devRss": 204587008,
+      "devProcs": [
+        {
+          "comm": "bun",
+          "rss": 5947392
+        },
+        {
+          "comm": "bun",
+          "rss": 16793600
+        },
+        {
+          "comm": "bun",
+          "rss": 31096832
+        },
+        {
+          "comm": "node",
+          "rss": 150749184
+        }
+      ]
+    },
+    {
+      "ready": 0.252,
+      "page": 0.165,
+      "api": 0.169,
+      "devRss": 205586432,
+      "devProcs": [
+        {
+          "comm": "bun",
+          "rss": 5947392
+        },
+        {
+          "comm": "bun",
+          "rss": 16842752
+        },
+        {
+          "comm": "bun",
+          "rss": 31539200
+        },
+        {
+          "comm": "node",
+          "rss": 151257088
+        }
+      ]
+    },
+    {
+      "ready": 0.254,
+      "page": 0.165,
+      "api": 0.17,
+      "devRss": 205750272,
+      "devProcs": [
+        {
+          "comm": "bun",
+          "rss": 5947392
+        },
+        {
+          "comm": "bun",
+          "rss": 16875520
+        },
+        {
+          "comm": "bun",
+          "rss": 32030720
+        },
+        {
+          "comm": "node",
+          "rss": 150896640
+        }
+      ]
+    }
+  ],
+  "editUi": [
+    0.074,
+    0.05,
+    0.049,
+    0.12,
+    0.048
+  ],
+  "editApi": [
+    0.053,
+    0.031,
+    0.03,
+    0.03,
+    0.031
+  ],
+  "buildErrors": [],
+  "build": [
+    {
+      "steps": [
+        0.445,
+        0.008
+      ],
+      "total": 0.453
+    },
+    {
+      "steps": [
+        0.366,
+        0.008
+      ],
+      "total": 0.374
+    },
+    {
+      "steps": [
+        0.371,
+        0.008
+      ],
+      "total": 0.379
+    }
+  ],
+  "buildIncremental": [
+    {
+      "steps": [
+        0.369,
+        0.008
+      ],
+      "total": 0.377
+    },
+    {
+      "steps": [
+        0.365,
+        0.008
+      ],
+      "total": 0.373
+    },
+    {
+      "steps": [
+        0.369,
+        0.008
+      ],
+      "total": 0.377
+    }
+  ],
+  "footprintBeforeFinalBuild": {
+    "nodeModules": 106205184,
+    "bunCache": 0,
+    "tmp": 1167360
+  },
+  "sizes": {
+    "page": {
+      "files": [
+        {
+          "file": "assets/index-BF1HIyZX.css",
+          "raw": 1114,
+          "gzip": 584,
+          "brotli": 484
+        },
+        {
+          "file": "assets/index-Dgvm6vmQ.js",
+          "raw": 220254,
+          "gzip": 68145,
+          "brotli": 58702
+        },
+        {
+          "file": "favicon.svg",
+          "raw": 9522,
+          "gzip": 1499,
+          "brotli": 1237
+        },
+        {
+          "file": "index.html",
+          "raw": 455,
+          "gzip": 294,
+          "brotli": 175
+        }
+      ],
+      "raw": 231345,
+      "gzip": 70522,
+      "brotli": 60598,
+      "codeRaw": 221823,
+      "codeGzip": 69023,
+      "codeBrotli": 59361
+    },
+    "server": {
+      "compiledBinary": 89242626,
+      "bundle": 30174
+    },
+    "footprint": {
+      "nodeModules": 106205184,
+      "bunCache": 0,
+      "tmp": 1171456
+    }
+  },
+  "load": [
+    {
+      "startMs": 788.5,
+      "idleRss": 29376512,
+      "list1": {
+        "rps": 17465,
+        "p50ms": 0.052,
+        "p99ms": 0.112,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "list64": {
+        "rps": 55673,
+        "p50ms": 1.075,
+        "p99ms": 2.289,
+        "codes": {
+          "200": 278541
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "info1": {
+        "rps": 25753,
+        "p50ms": 0.038,
+        "p99ms": 0.051,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "info64": {
+        "rps": 148322,
+        "p50ms": 0.383,
+        "p99ms": 0.887,
+        "codes": {
+          "200": 741997
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 61
+        }
+      },
+      "create1": {
+        "rps": 15186,
+        "p50ms": 0.058,
+        "p99ms": 0.121,
+        "codes": {
+          "200": 1000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "create64": {
+        "rps": 8185,
+        "p50ms": 7.62,
+        "p99ms": 16.5,
+        "codes": {
+          "200": 40878
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "loadedRss": 133300224,
+      "journalMode": "wal"
+    },
+    {
+      "startMs": 25,
+      "idleRss": 29327360,
+      "list1": {
+        "rps": 17312,
+        "p50ms": 0.052,
+        "p99ms": 0.107,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "list64": {
+        "rps": 55540,
+        "p50ms": 1.072,
+        "p99ms": 2.29,
+        "codes": {
+          "200": 277827
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 63
+        }
+      },
+      "info1": {
+        "rps": 25437,
+        "p50ms": 0.038,
+        "p99ms": 0.051,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "info64": {
+        "rps": 151243,
+        "p50ms": 0.378,
+        "p99ms": 0.837,
+        "codes": {
+          "200": 756558
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 62
+        }
+      },
+      "create1": {
+        "rps": 15673,
+        "p50ms": 0.056,
+        "p99ms": 0.119,
+        "codes": {
+          "200": 1000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "create64": {
+        "rps": 8192,
+        "p50ms": 7.636,
+        "p99ms": 16.101,
+        "codes": {
+          "200": 40933
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "loadedRss": 155303936,
+      "journalMode": "wal"
+    },
+    {
+      "startMs": 24.4,
+      "idleRss": 29245440,
+      "list1": {
+        "rps": 17329,
+        "p50ms": 0.052,
+        "p99ms": 0.109,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "list64": {
+        "rps": 56195,
+        "p50ms": 1.063,
+        "p99ms": 2.274,
+        "codes": {
+          "200": 281214
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 63
+        }
+      },
+      "info1": {
+        "rps": 25827,
+        "p50ms": 0.037,
+        "p99ms": 0.051,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "info64": {
+        "rps": 151843,
+        "p50ms": 0.378,
+        "p99ms": 0.81,
+        "codes": {
+          "200": 759624
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 60
+        }
+      },
+      "create1": {
+        "rps": 15561,
+        "p50ms": 0.056,
+        "p99ms": 0.127,
+        "codes": {
+          "200": 1000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "create64": {
+        "rps": 8161,
+        "p50ms": 7.622,
+        "p99ms": 16.16,
+        "codes": {
+          "200": 40760
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "loadedRss": 137199616,
+      "journalMode": "wal"
+    }
+  ]
+}

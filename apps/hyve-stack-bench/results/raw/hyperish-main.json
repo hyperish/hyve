@@ -1,0 +1,387 @@
+{
+  "stack": "hyperish-main",
+  "machine": {
+    "cpu": "Apple M5 Pro",
+    "cores": 15,
+    "memGB": 24,
+    "os": "Darwin 27.2.0",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "bun": "1.4.5",
+    "node": "v26.14.0",
+    "loadavg": [
+      10.21,
+      10.92,
+      8.5
+    ]
+  },
+  "ports": {
+    "api": 4517,
+    "page": 4518
+  },
+  "cold": [
+    {
+      "steps": {
+        "install": 10.304,
+        "init": 0.255,
+        "dev": 74.617,
+        "devPage": 74.369,
+        "devApi": 74.532
+      },
+      "total": 85.229,
+      "netInBytes": 152095759,
+      "loadavg": [
+        14.05,
+        11.4,
+        8.9
+      ],
+      "footprint": {
+        "target": 2650271744,
+        "cargoHome": 905629696,
+        "registryCache": 96575488,
+        "registrySrc": 730243072,
+        "git": 2768896,
+        "tools": 37814272
+      },
+      "toolsInstalled": [
+        "orbic-cli-0.1.2",
+        "serge-cli-0.1.2",
+        "wasm-bindgen-cli-0.2.130"
+      ],
+      "binInstalled": [
+        "hyve"
+      ]
+    },
+    {
+      "steps": {
+        "install": 8.055,
+        "init": 0.26,
+        "dev": 70.269,
+        "devPage": 69.548,
+        "devApi": 70.188
+      },
+      "total": 78.645,
+      "netInBytes": 142673152,
+      "loadavg": [
+        14.96,
+        12.09,
+        9.39
+      ],
+      "footprint": {
+        "target": 2651611136,
+        "cargoHome": 905629696,
+        "registryCache": 96575488,
+        "registrySrc": 730243072,
+        "git": 2768896,
+        "tools": 37814272
+      },
+      "toolsInstalled": [
+        "orbic-cli-0.1.2",
+        "serge-cli-0.1.2",
+        "wasm-bindgen-cli-0.2.130"
+      ],
+      "binInstalled": [
+        "hyve"
+      ]
+    },
+    {
+      "steps": {
+        "install": 9.462,
+        "init": 0.275,
+        "dev": 73.508,
+        "devPage": 72.633,
+        "devApi": 73.426
+      },
+      "total": 83.305,
+      "netInBytes": 148576106,
+      "loadavg": [
+        14.88,
+        12.68,
+        9.89
+      ],
+      "footprint": {
+        "target": 2650271744,
+        "cargoHome": 905629696,
+        "registryCache": 96575488,
+        "registrySrc": 730243072,
+        "git": 2768896,
+        "tools": 37814272
+      },
+      "toolsInstalled": [
+        "orbic-cli-0.1.2",
+        "serge-cli-0.1.2",
+        "wasm-bindgen-cli-0.2.130"
+      ],
+      "binInstalled": [
+        "hyve"
+      ]
+    }
+  ],
+  "lastRun": "$WORK/runs/full/hyperish-main/cold-3",
+  "accept": {
+    "ok": true,
+    "results": [
+      {
+        "rule": 3,
+        "ok": true,
+        "detail": "GET /v1/notes → 200"
+      },
+      {
+        "rule": 4,
+        "ok": true,
+        "detail": "POST → 200 {\"data\":{\"id\":\"01M8WV3S7TMGQ8967ZSPHHQWS4\",\"title\":\"api mx6xdo8n\"}}"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "120 emoji (code points) → 200"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "empty → 400 invalid_request"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "121 chars → 400 invalid_request"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "121 emoji → 400 invalid_request"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "number → 400 invalid_request"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "no title → 400 invalid_request"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "not JSON → 400 invalid_request"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "rows 0 → 2 (2 valid creates)"
+      },
+      {
+        "rule": 3,
+        "ok": true,
+        "detail": "creation order"
+      },
+      {
+        "rule": 7,
+        "ok": true,
+        "detail": "GET /v1/info → {\"data\":{\"message\":\"notes api v1\"}}"
+      },
+      {
+        "rule": 9,
+        "ok": true,
+        "detail": "heading Notes"
+      },
+      {
+        "rule": 10,
+        "ok": true,
+        "detail": "2 titles shown in order"
+      },
+      {
+        "rule": 11,
+        "ok": true,
+        "detail": "one field with placeholder Title"
+      },
+      {
+        "rule": 11,
+        "ok": true,
+        "detail": "Enter creates"
+      },
+      {
+        "rule": 12,
+        "ok": true,
+        "detail": "field emptied after Enter"
+      },
+      {
+        "rule": 11,
+        "ok": true,
+        "detail": "Add button creates"
+      },
+      {
+        "rule": 12,
+        "ok": true,
+        "detail": "field emptied after Add"
+      },
+      {
+        "rule": 13,
+        "ok": true,
+        "detail": "refusal message for 0 chars: The server refused: validation failed: $.title: must be 1 to 120 characters long (got 0)"
+      },
+      {
+        "rule": 13,
+        "ok": true,
+        "detail": "refusal message for 121 chars: The server refused: validation failed: $.title: must be 1 to 120 characters long (got 121)"
+      },
+      {
+        "rule": 13,
+        "ok": true,
+        "detail": "rows 2 → 4 (2 page creates)"
+      },
+      {
+        "rule": 10,
+        "ok": true,
+        "detail": "page creates still listed after reload"
+      },
+      {
+        "rule": 6,
+        "ok": true,
+        "detail": "14 creates accepted in the window (limit 20), then 429 rate_limited"
+      },
+      {
+        "rule": 6,
+        "ok": true,
+        "detail": "GET after the limit → 200"
+      }
+    ]
+  },
+  "warm": [
+    {
+      "ready": 0.645,
+      "page": 0.363,
+      "api": 0.575,
+      "devRss": 34242560,
+      "devProcs": [
+        {
+          "comm": "hyve",
+          "rss": 2883584
+        },
+        {
+          "comm": "hyve-orbic",
+          "rss": 10092544
+        },
+        {
+          "comm": "notes-server",
+          "rss": 14893056
+        },
+        {
+          "comm": "hyve-serge",
+          "rss": 6373376
+        }
+      ]
+    },
+    {
+      "ready": 0.645,
+      "page": 0.363,
+      "api": 0.573,
+      "devRss": 34226176,
+      "devProcs": [
+        {
+          "comm": "hyve",
+          "rss": 2883584
+        },
+        {
+          "comm": "hyve-orbic",
+          "rss": 10043392
+        },
+        {
+          "comm": "notes-server",
+          "rss": 14958592
+        },
+        {
+          "comm": "hyve-serge",
+          "rss": 6340608
+        }
+      ]
+    },
+    {
+      "ready": 0.69,
+      "page": 0.364,
+      "api": 0.625,
+      "devRss": 34144256,
+      "devProcs": [
+        {
+          "comm": "hyve",
+          "rss": 2883584
+        },
+        {
+          "comm": "hyve-orbic",
+          "rss": 10076160
+        },
+        {
+          "comm": "notes-server",
+          "rss": 14827520
+        },
+        {
+          "comm": "hyve-serge",
+          "rss": 6356992
+        }
+      ]
+    },
+    {
+      "ready": 0.692,
+      "page": 0.41,
+      "api": 0.623,
+      "devRss": 34177024,
+      "devProcs": [
+        {
+          "comm": "hyve",
+          "rss": 2899968
+        },
+        {
+          "comm": "hyve-orbic",
+          "rss": 10108928
+        },
+        {
+          "comm": "notes-server",
+          "rss": 14811136
+        },
+        {
+          "comm": "hyve-serge",
+          "rss": 6356992
+        }
+      ]
+    },
+    {
+      "ready": 0.703,
+      "page": 0.415,
+      "api": 0.625,
+      "devRss": 34258944,
+      "devProcs": [
+        {
+          "comm": "hyve",
+          "rss": 2899968
+        },
+        {
+          "comm": "hyve-orbic",
+          "rss": 10059776
+        },
+        {
+          "comm": "notes-server",
+          "rss": 14974976
+        },
+        {
+          "comm": "hyve-serge",
+          "rss": 6324224
+        }
+      ]
+    }
+  ],
+  "editUi": [
+    2.212,
+    0.89,
+    0.872,
+    0.898,
+    0.863
+  ],
+  "editApi": [
+    2.084,
+    2.076,
+    2.16,
+    2.072,
+    2.05
+  ],
+  "build": []
+}

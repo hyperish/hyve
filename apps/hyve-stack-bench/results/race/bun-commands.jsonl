@@ -1,0 +1,22 @@
+{"at":"2026-12-03T02:32:23.553Z","cwd":"$WORK/race/bun","command":"bun create vite notes --template react-ts","exit":0,"signal":null,"seconds":0.119}
+{"at":"2026-12-03T02:32:29.102Z","cwd":"$WORK/race/bun/notes","command":"bun install","exit":0,"signal":null,"seconds":0.195}
+{"at":"2026-12-03T02:32:29.381Z","cwd":"$WORK/race/bun/notes","command":"bun add hono","exit":0,"signal":null,"seconds":0.061}
+{"at":"2026-12-03T02:32:29.520Z","cwd":"$WORK/race/bun/notes","command":"bun add -d @types/bun","exit":0,"signal":null,"seconds":0.092}
+{"at":"2026-12-03T02:34:52.417Z","cwd":"$WORK/race/bun/notes","command":"bun test","exit":0,"signal":null,"seconds":0.025}
+{"at":"2026-12-03T02:35:17.430Z","cwd":"$WORK/race/bun/notes","command":"bun run build","exit":1,"signal":null,"seconds":0.487}
+{"at":"2026-12-03T02:35:24.191Z","cwd":"$WORK/race/bun/notes","command":"bun run build","exit":1,"signal":null,"seconds":0.123}
+{"at":"2026-12-03T02:35:26.852Z","cwd":"$WORK/race/bun/notes","command":"bun run build","exit":0,"signal":null,"seconds":1.003}
+{"at":"2026-12-03T02:35:39.683Z","cwd":"$WORK/race/bun","command":"node harness/accept.mjs http://localhost:4628/ --limit 20","exit":0,"signal":null,"seconds":0.656}
+{"at":"2026-12-03T02:35:36.713Z","cwd":"$WORK/race/bun/notes","command":"bun run dev","exit":null,"signal":"SIGINT","seconds":26.774}
+{"at":"2026-12-03T02:36:34.609Z","cwd":"$WORK/race/bun","command":"node harness/accept.mjs http://localhost:4628/ --limit 20","exit":0,"signal":null,"seconds":0.852}
+{"at":"2026-12-03T02:36:34.242Z","cwd":"$WORK/race/bun/notes","command":"bun run dev","exit":0,"signal":null,"seconds":5.669}
+{"at":"2026-12-03T02:36:48.064Z","cwd":"$WORK/race/bun/notes","command":"bun run build","exit":0,"signal":null,"seconds":0.539}
+{"at":"2026-12-03T02:36:55.254Z","cwd":"$WORK/race/bun","command":"node harness/accept.mjs http://127.0.0.1:4627/ --limit 20","exit":1,"signal":null,"seconds":0.301}
+{"at":"2026-12-03T02:37:01.677Z","cwd":"$WORK/race/bun","command":"node harness/accept.mjs http://127.0.0.1:4627/ --limit 20","exit":0,"signal":null,"seconds":0.677}
+{"at":"2026-12-03T02:37:00.752Z","cwd":"$WORK/race/bun/notes","command":"./build/notes-server","exit":null,"signal":"SIGTERM","seconds":7.259}
+{"at":"2026-12-03T02:37:08.670Z","cwd":"$WORK/race/bun/notes","command":"./build/notes-server","exit":null,"signal":"SIGTERM","seconds":0.18}
+{"at":"2026-12-03T02:37:19.514Z","cwd":"$WORK/race/bun/notes","command":"bun test","exit":0,"signal":null,"seconds":0.022}
+{"at":"2026-12-03T02:37:19.613Z","cwd":"$WORK/race/bun/notes","command":"bunx tsc -b","exit":0,"signal":null,"seconds":0.117}
+{"at":"2026-12-03T02:37:23.083Z","cwd":"$WORK/race/bun/notes","command":"bun run build","exit":0,"signal":null,"seconds":0.405}
+{"at":"2026-12-03T02:37:28.486Z","cwd":"$WORK/race/bun","command":"node harness/accept.mjs http://localhost:4628/ --limit 20","exit":0,"signal":null,"seconds":0.647}
+{"at":"2026-12-03T02:37:28.129Z","cwd":"$WORK/race/bun/notes","command":"bun run dev","exit":0,"signal":null,"seconds":7.179}

@@ -1,0 +1,745 @@
+{
+  "stack": "hyperish-0.1.2",
+  "machine": {
+    "cpu": "Apple M5 Pro",
+    "cores": 15,
+    "memGB": 24,
+    "os": "Darwin 27.2.0",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "bun": "1.4.5",
+    "node": "v26.14.0",
+    "loadavg": [
+      3.41,
+      3.66,
+      4.56
+    ]
+  },
+  "ports": {
+    "api": 4517,
+    "page": 4518
+  },
+  "cold": [
+    {
+      "steps": {
+        "install": 10.433,
+        "init": 0.247,
+        "dev": 78.101,
+        "devPage": 77.685,
+        "devApi": 78.007
+      },
+      "total": 88.846,
+      "netInBytes": 140039750,
+      "loadavg": [
+        15.28,
+        7.13,
+        5.76
+      ],
+      "footprint": {
+        "target": 2652463104,
+        "cargoHome": 902107136,
+        "registryCache": 96595968,
+        "registrySrc": 730390528,
+        "git": 0,
+        "tools": 37613568
+      },
+      "toolsInstalled": [
+        "orbic-cli-0.1.2",
+        "serge-cli-0.1.2",
+        "wasm-bindgen-cli-0.2.130"
+      ],
+      "binInstalled": [
+        "hyve"
+      ]
+    },
+    {
+      "steps": {
+        "install": 8.126,
+        "init": 0.272,
+        "dev": 72.636,
+        "devPage": 71.287,
+        "devApi": 72.554
+      },
+      "total": 81.098,
+      "netInBytes": 139392179,
+      "loadavg": [
+        15.44,
+        8.96,
+        6.58
+      ],
+      "footprint": {
+        "target": 2651045888,
+        "cargoHome": 902107136,
+        "registryCache": 96595968,
+        "registrySrc": 730390528,
+        "git": 0,
+        "tools": 37613568
+      },
+      "toolsInstalled": [
+        "orbic-cli-0.1.2",
+        "serge-cli-0.1.2",
+        "wasm-bindgen-cli-0.2.130"
+      ],
+      "binInstalled": [
+        "hyve"
+      ]
+    },
+    {
+      "steps": {
+        "install": 9.318,
+        "init": 0.255,
+        "dev": 70.765,
+        "devPage": 70.15,
+        "devApi": 70.682
+      },
+      "total": 80.4,
+      "netInBytes": 139555245,
+      "loadavg": [
+        14.42,
+        9.96,
+        7.19
+      ],
+      "footprint": {
+        "target": 2650411008,
+        "cargoHome": 902107136,
+        "registryCache": 96595968,
+        "registrySrc": 730390528,
+        "git": 0,
+        "tools": 37613568
+      },
+      "toolsInstalled": [
+        "orbic-cli-0.1.2",
+        "serge-cli-0.1.2",
+        "wasm-bindgen-cli-0.2.130"
+      ],
+      "binInstalled": [
+        "hyve"
+      ]
+    }
+  ],
+  "lastRun": "$WORK/runs/full/hyperish-0.1.2/cold-3",
+  "accept": {
+    "ok": true,
+    "results": [
+      {
+        "rule": 3,
+        "ok": true,
+        "detail": "GET /v1/notes → 200"
+      },
+      {
+        "rule": 4,
+        "ok": true,
+        "detail": "POST → 200 {\"data\":{\"id\":\"01M8WTH5J107K5WA28WARHN597\",\"title\":\"api mx6x0lku\"}}"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "120 emoji (code points) → 200"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "empty → 400 invalid_request"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "121 chars → 400 invalid_request"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "121 emoji → 400 invalid_request"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "number → 400 invalid_request"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "no title → 400 invalid_request"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "not JSON → 400 invalid_request"
+      },
+      {
+        "rule": 5,
+        "ok": true,
+        "detail": "rows 0 → 2 (2 valid creates)"
+      },
+      {
+        "rule": 3,
+        "ok": true,
+        "detail": "creation order"
+      },
+      {
+        "rule": 7,
+        "ok": true,
+        "detail": "GET /v1/info → {\"data\":{\"message\":\"notes api v1\"}}"
+      },
+      {
+        "rule": 9,
+        "ok": true,
+        "detail": "heading Notes"
+      },
+      {
+        "rule": 10,
+        "ok": true,
+        "detail": "2 titles shown in order"
+      },
+      {
+        "rule": 11,
+        "ok": true,
+        "detail": "one field with placeholder Title"
+      },
+      {
+        "rule": 11,
+        "ok": true,
+        "detail": "Enter creates"
+      },
+      {
+        "rule": 12,
+        "ok": true,
+        "detail": "field emptied after Enter"
+      },
+      {
+        "rule": 11,
+        "ok": true,
+        "detail": "Add button creates"
+      },
+      {
+        "rule": 12,
+        "ok": true,
+        "detail": "field emptied after Add"
+      },
+      {
+        "rule": 13,
+        "ok": true,
+        "detail": "refusal message for 0 chars: The server refused: validation failed: $.title: must be 1 to 120 characters long (got 0)"
+      },
+      {
+        "rule": 13,
+        "ok": true,
+        "detail": "refusal message for 121 chars: The server refused: validation failed: $.title: must be 1 to 120 characters long (got 121)"
+      },
+      {
+        "rule": 13,
+        "ok": true,
+        "detail": "rows 2 → 4 (2 page creates)"
+      },
+      {
+        "rule": 10,
+        "ok": true,
+        "detail": "page creates still listed after reload"
+      },
+      {
+        "rule": 6,
+        "ok": true,
+        "detail": "14 creates accepted in the window (limit 20), then 429 rate_limited"
+      },
+      {
+        "rule": 6,
+        "ok": true,
+        "detail": "GET after the limit → 200"
+      }
+    ]
+  },
+  "warm": [
+    {
+      "ready": 0.658,
+      "page": 0.364,
+      "api": 0.577,
+      "devRss": 34193408,
+      "devProcs": [
+        {
+          "comm": "hyve",
+          "rss": 2768896
+        },
+        {
+          "comm": "hyve-orbic",
+          "rss": 10141696
+        },
+        {
+          "comm": "notes-server",
+          "rss": 14925824
+        },
+        {
+          "comm": "hyve-serge",
+          "rss": 6356992
+        }
+      ]
+    },
+    {
+      "ready": 0.654,
+      "page": 0.363,
+      "api": 0.577,
+      "devRss": 34160640,
+      "devProcs": [
+        {
+          "comm": "hyve",
+          "rss": 2736128
+        },
+        {
+          "comm": "hyve-orbic",
+          "rss": 10092544
+        },
+        {
+          "comm": "notes-server",
+          "rss": 14974976
+        },
+        {
+          "comm": "hyve-serge",
+          "rss": 6356992
+        }
+      ]
+    },
+    {
+      "ready": 0.652,
+      "page": 0.364,
+      "api": 0.575,
+      "devRss": 34308096,
+      "devProcs": [
+        {
+          "comm": "hyve",
+          "rss": 2752512
+        },
+        {
+          "comm": "hyve-orbic",
+          "rss": 10174464
+        },
+        {
+          "comm": "notes-server",
+          "rss": 14974976
+        },
+        {
+          "comm": "hyve-serge",
+          "rss": 6406144
+        }
+      ]
+    },
+    {
+      "ready": 0.651,
+      "page": 0.362,
+      "api": 0.574,
+      "devRss": 34226176,
+      "devProcs": [
+        {
+          "comm": "hyve",
+          "rss": 2768896
+        },
+        {
+          "comm": "hyve-orbic",
+          "rss": 10158080
+        },
+        {
+          "comm": "notes-server",
+          "rss": 14925824
+        },
+        {
+          "comm": "hyve-serge",
+          "rss": 6373376
+        }
+      ]
+    },
+    {
+      "ready": 0.647,
+      "page": 0.363,
+      "api": 0.576,
+      "devRss": 34177024,
+      "devProcs": [
+        {
+          "comm": "hyve",
+          "rss": 2752512
+        },
+        {
+          "comm": "hyve-orbic",
+          "rss": 10158080
+        },
+        {
+          "comm": "notes-server",
+          "rss": 14909440
+        },
+        {
+          "comm": "hyve-serge",
+          "rss": 6356992
+        }
+      ]
+    }
+  ],
+  "editUi": [
+    1.978,
+    0.895,
+    0.814,
+    0.793,
+    0.871
+  ],
+  "editApi": [
+    2.096,
+    2.178,
+    2.133,
+    2.158,
+    2.156
+  ],
+  "build": [
+    {
+      "steps": [
+        29.489,
+        22.795
+      ],
+      "total": 52.284
+    },
+    {
+      "steps": [
+        28.006,
+        21
+      ],
+      "total": 49.006
+    },
+    {
+      "steps": [
+        27.093,
+        20.809
+      ],
+      "total": 47.902
+    }
+  ],
+  "buildIncremental": [
+    {
+      "steps": [
+        2.165,
+        3.359
+      ],
+      "total": 5.524
+    },
+    {
+      "steps": [
+        2.184,
+        3.406
+      ],
+      "total": 5.59
+    },
+    {
+      "steps": [
+        2.232,
+        3.365
+      ],
+      "total": 5.597
+    }
+  ],
+  "sizes": {
+    "page": {
+      "files": [
+        {
+          "file": "assets/09dbe5bd201a5a96c2c29e2033aaa414b50ea411bf8f8fb1854d13037346855f/inline0.js",
+          "raw": 3126,
+          "gzip": 1290,
+          "brotli": 1076
+        },
+        {
+          "file": "assets/0aa9cfa15f3bb6711a2aff547bb0d5f53acf8b7a0ad4b95d9ce67c36d5ffbad5/app_bg.wasm",
+          "raw": 677051,
+          "gzip": 192498,
+          "brotli": 149474
+        },
+        {
+          "file": "assets/13feb70862e1b7d696b54d6b3b594f20b59b51910228d478fde25f3dbadd3b95/serge-bootstrap-0.mjs",
+          "raw": 215,
+          "gzip": 183,
+          "brotli": 156
+        },
+        {
+          "file": "assets/19c63049b8020fb92e6c6082388e8aae7dca564fc4c5275810a1b6a40a40cdf1/serge-bootstrap-0.mjs",
+          "raw": 215,
+          "gzip": 187,
+          "brotli": 158
+        },
+        {
+          "file": "assets/22cf5ee9c172613d416a271765160d048f7fbd0b709e3dacbeef99ff8700bc7a/app.js",
+          "raw": 44545,
+          "gzip": 8183,
+          "brotli": 6986
+        },
+        {
+          "file": "assets/38db5a7aabb977cebffda1924f4dd0ffad7135c59bc72f3b709dd77a46a794c1/app.js",
+          "raw": 44545,
+          "gzip": 8184,
+          "brotli": 6977
+        },
+        {
+          "file": "assets/8398ba27590996932e2378de2d3149300202a81191413885a0514d2bb8459871/serge-bootstrap-0.mjs",
+          "raw": 215,
+          "gzip": 186,
+          "brotli": 158
+        },
+        {
+          "file": "assets/88f0bee11accde2ac156a28d81e95ca45176b97c192d570f0a27755ced7dea04/app.js",
+          "raw": 44545,
+          "gzip": 8185,
+          "brotli": 6993
+        },
+        {
+          "file": "assets/a31f1c5250436a2eaf3ddf89eecf5ca11fcc0b5f930cf9082c3c24eed4289703/serge-bootstrap-0.mjs",
+          "raw": 215,
+          "gzip": 188,
+          "brotli": 158
+        },
+        {
+          "file": "assets/b07edb1ba5a3cc0feef26392be2877cd9f7fd91d1258e80e5d2bf912360c622c/app_bg.wasm",
+          "raw": 677051,
+          "gzip": 192502,
+          "brotli": 149560
+        },
+        {
+          "file": "assets/b3de03afea9dc7ba185cf885dc9e7f7fb20a0c6b9f9740609ef94d7051a113d6/app_bg.wasm",
+          "raw": 677050,
+          "gzip": 192504,
+          "brotli": 149646
+        },
+        {
+          "file": "assets/b3e96084ad5fd994af5e429e7eae078092b9a18df16766793278986c06fbba52/app_bg.wasm",
+          "raw": 677050,
+          "gzip": 192497,
+          "brotli": 149645
+        },
+        {
+          "file": "assets/e5f4b2309c8adf07d06250691bc9eb0dec1a8d5a17078a8b8e3587fad55d9ea5/app.js",
+          "raw": 44545,
+          "gzip": 8187,
+          "brotli": 6973
+        },
+        {
+          "file": "assets/f0f299d6a7ddfdc94e224f5e56fe4777dad775f91d68cc0261ccc721d003d040/serge-bootstrap-0.mjs",
+          "raw": 215,
+          "gzip": 187,
+          "brotli": 159
+        },
+        {
+          "file": "assets/f56a20a81c474fb51113579e8e78968beedee7979e538961bcf0d782c07a0dbd/app.js",
+          "raw": 44545,
+          "gzip": 8187,
+          "brotli": 6978
+        },
+        {
+          "file": "assets/f936c6528012d24113341523295f09586deae435d0ae2e66d7475ef81330f7de/app_bg.wasm",
+          "raw": 677051,
+          "gzip": 192503,
+          "brotli": 149478
+        },
+        {
+          "file": "index.html",
+          "raw": 440,
+          "gzip": 322,
+          "brotli": 204
+        },
+        {
+          "file": "pages/01M8WTQCDDHVNWF3VCA88YC15G/shell.html",
+          "raw": 440,
+          "gzip": 322,
+          "brotli": 200
+        },
+        {
+          "file": "pages/01M8WTRV6CCWQZTVWE4K7GR9Y6/shell.html",
+          "raw": 440,
+          "gzip": 322,
+          "brotli": 198
+        },
+        {
+          "file": "pages/01M8WTS0K131ESBG50THZETB53/shell.html",
+          "raw": 440,
+          "gzip": 321,
+          "brotli": 194
+        },
+        {
+          "file": "pages/01M8WTS61QPGBE70JKV9XKEFNX/shell.html",
+          "raw": 440,
+          "gzip": 322,
+          "brotli": 203
+        },
+        {
+          "file": "pages/01M8WTSBGVJ0NM88G445Z2QM1C/shell.html",
+          "raw": 440,
+          "gzip": 322,
+          "brotli": 204
+        },
+        {
+          "file": "serge-bundle.json",
+          "raw": 1652,
+          "gzip": 506,
+          "brotli": 444
+        }
+      ],
+      "raw": 3616471,
+      "gzip": 1008088,
+      "brotli": 786222,
+      "codeRaw": 3612619,
+      "codeGzip": 1005973,
+      "codeBrotli": 784779
+    },
+    "server": {
+      "binary": 8897488
+    },
+    "footprint": {
+      "target": 4339732480,
+      "cargoHome": 902107136,
+      "registryCache": 96595968,
+      "registrySrc": 730390528,
+      "git": 0,
+      "tools": 37613568
+    }
+  },
+  "load": [
+    {
+      "startMs": 332.6,
+      "idleRss": 12795904,
+      "list1": {
+        "rps": 8652,
+        "p50ms": 0.108,
+        "p99ms": 0.184,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "list64": {
+        "rps": 7476,
+        "p50ms": 8.347,
+        "p99ms": 13.593,
+        "codes": {
+          "200": 37344
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "create1": {
+        "rps": 3327,
+        "p50ms": 0.293,
+        "p99ms": 0.395,
+        "codes": {
+          "200": 1000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "create64": {
+        "rps": 4175,
+        "p50ms": 13.003,
+        "p99ms": 17.788,
+        "codes": {
+          "200": 20826
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "loadedRss": 20103168,
+      "journalMode": "delete"
+    },
+    {
+      "startMs": 7.8,
+      "idleRss": 12746752,
+      "list1": {
+        "rps": 8573,
+        "p50ms": 0.113,
+        "p99ms": 0.178,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "list64": {
+        "rps": 7603,
+        "p50ms": 8.215,
+        "p99ms": 13.304,
+        "codes": {
+          "200": 37977
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "create1": {
+        "rps": 3390,
+        "p50ms": 0.286,
+        "p99ms": 0.434,
+        "codes": {
+          "200": 1000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "create64": {
+        "rps": 4243,
+        "p50ms": 12.835,
+        "p99ms": 15.975,
+        "codes": {
+          "200": 21162
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "loadedRss": 19824640,
+      "journalMode": "delete"
+    },
+    {
+      "startMs": 16.5,
+      "idleRss": 12648448,
+      "list1": {
+        "rps": 8465,
+        "p50ms": 0.114,
+        "p99ms": 0.185,
+        "codes": {
+          "200": 3000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "list64": {
+        "rps": 6969,
+        "p50ms": 9.01,
+        "p99ms": 13.509,
+        "codes": {
+          "200": 34806
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "create1": {
+        "rps": 3181,
+        "p50ms": 0.297,
+        "p99ms": 0.522,
+        "codes": {
+          "200": 1000
+        },
+        "non2xx": 0,
+        "errors": {}
+      },
+      "create64": {
+        "rps": 3938,
+        "p50ms": 13.804,
+        "p99ms": 18.441,
+        "codes": {
+          "200": 19639
+        },
+        "non2xx": 0,
+        "errors": {
+          "aborted due to deadline": 64
+        }
+      },
+      "loadedRss": 19283968,
+      "journalMode": "delete"
+    }
+  ]
+}
