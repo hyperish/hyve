@@ -56,6 +56,52 @@ impl Listing {
     }
 }
 
+/// A server a member declares in `[package.metadata.orbic.server]`
+/// (`orbic/docs/01-dx-and-dsl.md` §3) with `features`.
+struct Server {
+    package: String,
+    /// The member's directory.
+    dir: PathBuf,
+    manifest: PathBuf,
+    /// `bin`, when the declaration names the executable.
+    bin: Option<String>,
+    /// The member's executables.
+    bins: Vec<String>,
+    /// The declared features, qualified with the package name.
+    features: Vec<String>,
+}
+
+impl Server {
+    /// The server's executable, chosen as `hyve-orbic dev` chooses it: the
+    /// one `bin` names, else the package's only executable, else the one
+    /// named after the package.
+    fn bin(&self) -> Result<&str, Fail> {
+        let name = &self.package;
+        match &self.bin {
+            Some(bin) if self.bins.contains(bin) => Ok(bin),
+            Some(bin) => Err(Fail::Failed(
+                format!(
+                    "`{name}` declares the server executable `{bin}`, but its executables are: {}",
+                    self.bins.join(", ")
+                ),
+                None,
+            )),
+            None => match self.bins.as_slice() {
+                [one] => Ok(one),
+                bins if bins.contains(name) => Ok(name),
+                [] => Err(Fail::Failed(
+                    format!("`{name}` declares a server but has no executable"),
+                    None,
+                )),
+                _ => Err(Fail::Failed(
+                    format!("`{name}` declares a server and has several executables"),
+                    Some("name it: [package.metadata.orbic.server] bin = \"<executable>\"".into()),
+                )),
+            },
+        }
+    }
+}
+
 pub(crate) struct MobileApp {
     has_widgets: bool,
     platform: &'static str,
@@ -69,8 +115,8 @@ pub(crate) struct Workspace {
     pub(crate) api_schema: Option<Value>,
     /// Frameworks some member depends on directly.
     frameworks: Vec<&'static str>,
-    /// Member directories and their qualified orbic server features.
-    server_features: Vec<(PathBuf, Vec<String>)>,
+    /// The orbic servers members declare with features.
+    servers: Vec<Server>,
     mobile_apps: Vec<MobileApp>,
     pub target_dir: PathBuf,
 }
@@ -112,7 +158,7 @@ impl Workspace {
             }
         };
         let mut frameworks = Vec::new();
-        let mut server_features = Vec::new();
+        let mut servers = Vec::new();
         let mut mobile_apps = Vec::new();
         if let Some(Value::List(packages)) = meta.get("packages") {
             for p in packages {
@@ -138,8 +184,8 @@ impl Workspace {
                         }
                     }
                 }
-                if let Some(server) = declared_server_features(p) {
-                    server_features.push(server);
+                if let Some(server) = declared_server(p) {
+                    servers.push(server);
                 }
                 if let Some(Value::List(deps)) = p.get("dependencies") {
                     for d in deps {
@@ -168,7 +214,7 @@ impl Workspace {
                 .and_then(|m| m.get("api"))
                 .cloned(),
             frameworks,
-            server_features,
+            servers,
             mobile_apps,
         })
     }
@@ -247,24 +293,49 @@ impl Workspace {
 
     /// Features for the declared servers among the packages under test.
     pub(crate) fn test_features(&self, packages: &[String]) -> Result<Vec<&str>, Fail> {
-        let roots = if self.server_features.is_empty() {
+        let roots = if self.servers.is_empty() {
             None
         } else {
             self.selected_roots(packages)?
         };
-        let mut features = Vec::new();
-        for (dir, declared) in &self.server_features {
-            if let Some(roots) = &roots {
+        Ok(self
+            .selected_servers(roots.as_deref())
+            .into_iter()
+            .flat_map(|server| server.features.iter().map(String::as_str))
+            .collect())
+    }
+
+    /// Builds each declared server among the selected packages
+    /// ([`Workspace::selected_roots`]) with its features, one `cargo build`
+    /// each. The workspace's own build cannot: there the features would also
+    /// reach the package's other executables (the desktop app), and without
+    /// them a server that requires them is not built.
+    pub(crate) fn build_servers(&self, roots: Option<&str>, debug: bool) -> Result<(), Fail> {
+        for server in self.selected_servers(roots) {
+            let mut cmd = self.cargo("build");
+            cmd.arg("--manifest-path")
+                .arg(&server.manifest)
+                .args(["--bin", server.bin()?, "--features"])
+                .arg(server.features.join(","));
+            if !debug {
+                cmd.arg("--release");
+            }
+            crate::run_cargo(cmd)?;
+        }
+        Ok(())
+    }
+
+    /// The declared servers of the selected packages (all without `roots`).
+    fn selected_servers(&self, roots: Option<&str>) -> Vec<&Server> {
+        self.servers
+            .iter()
+            .filter(|server| {
                 // Cargo prints a path package's directory in parentheses. A
                 // dependency can share the member's name and version.
-                let source = format!(" ({})", dir.display());
-                if !roots.lines().any(|line| line.ends_with(&source)) {
-                    continue;
-                }
-            }
-            features.extend(declared.iter().map(String::as_str));
-        }
-        Ok(features)
+                let source = format!(" ({})", server.dir.display());
+                roots.is_none_or(|roots| roots.lines().any(|line| line.ends_with(&source)))
+            })
+            .collect()
     }
 
     /// Runs `stage` of every framework the workspace uses that provides it,
@@ -604,8 +675,8 @@ impl Workspace {
     }
 }
 
-/// The declaring member's directory and features as accepted by `cargo test`.
-fn declared_server_features(package: &Value) -> Option<(PathBuf, Vec<String>)> {
+/// The server `package` declares, when it declares one with features.
+fn declared_server(package: &Value) -> Option<Server> {
     let declared = package.get("metadata")?.get("orbic")?.get("server")?;
     let (Value::List(features), Value::String(name), Value::String(manifest)) = (
         declared.get("features")?,
@@ -622,8 +693,33 @@ fn declared_server_features(package: &Value) -> Option<(PathBuf, Vec<String>)> {
             _ => None,
         })
         .collect();
-    let dir = Path::new(manifest).parent()?;
-    (!features.is_empty()).then(|| (dir.to_owned(), features))
+    let bins = match package.get("targets") {
+        Some(Value::List(targets)) => targets
+            .iter()
+            .filter(|t| {
+                matches!(t.get("kind"), Some(Value::List(kinds))
+                    if kinds.iter().any(|k| matches!(k, Value::String(k) if k == "bin")))
+            })
+            .filter_map(|t| match t.get("name") {
+                Some(Value::String(bin)) => Some(bin.clone()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let bin = match declared.get("bin") {
+        Some(Value::String(bin)) => Some(bin.clone()),
+        _ => None,
+    };
+    let dir = Path::new(manifest).parent()?.to_owned();
+    (!features.is_empty()).then(|| Server {
+        package: name.clone(),
+        dir,
+        manifest: manifest.into(),
+        bin,
+        bins,
+        features,
+    })
 }
 
 /// The folder for tools `hyve` installs for its own use, one folder per
