@@ -285,6 +285,14 @@ mod tests {
                     platforms.desktop || platforms.ios,
                     "{why}"
                 );
+                // serge's `export` names the executable that runs the app
+                // (serge `docs/03-adapters-and-pipeline.md`); `hyve build`
+                // fails when it names one that is not there.
+                assert_eq!(
+                    manifest.contains("\nexport = \"my-app\"\n"),
+                    platforms.web && file(&files, "src/main.rs").is_some(),
+                    "{why}"
+                );
                 assert_eq!(
                     manifest.contains("cdylib"),
                     platforms.web || platforms.android,
