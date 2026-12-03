@@ -2,25 +2,17 @@
 // when there is more than one run).
 //
 //   node harness/report.mjs results/raw/*.json > tables.md
+//
+// Stacks with cold runs make the main tables; race.json and race-<stack>.json
+// (the runner with --project on each agent's app) make the race table.
 import fs from "node:fs";
 
-// `<stack>.rerun.json` (a later `--phases build,load` run) replaces the
-// build, page, server and load numbers of `<stack>.json`; the footprint
-// after dev and builds stays the first run's.
 const files = process.argv.slice(2).map((f) => ({ f, j: JSON.parse(fs.readFileSync(f, "utf8")) }));
 // race.json (times from the race) and race-<stack>.json (the runner on each
 // agent's project, no cold runs) make the race section at the end.
 const race = files.find((x) => x.f.endsWith("/race.json") || x.f === "race.json")?.j;
 const raced = files.filter((x) => /(^|\/)race-[^/]+\.json$/.test(x.f)).map((x) => x.j);
-const runs = files.filter((x) => !x.f.endsWith(".rerun.json") && x.j.cold).map(({ j }) => {
-  const re = files.find((x) => x.f.endsWith(".rerun.json") && x.j.stack === j.stack)?.j;
-  if (!re) return j;
-  return {
-    ...j,
-    build: re.build, buildIncremental: re.buildIncremental, buildErrors: re.buildErrors, load: re.load,
-    sizes: { page: re.sizes.page, server: re.sizes.server, footprint: j.sizes?.footprint },
-  };
-});
+const runs = files.filter((x) => x.j.cold).map((x) => x.j);
 const order = ["hyperish-0.1.2", "hyperish-main", "bun"];
 runs.sort((a, b) => order.indexOf(a.stack) - order.indexOf(b.stack));
 
@@ -85,9 +77,9 @@ out.push("");
 
 out.push("### Production build\n");
 out.push(table(head, [
-  row("clean build (deps compiled)", (r) => fmt(r.build.map((b) => b.total))),
+  row("first release build (release dependencies compiled too)", (r) => fmt(r.build.map((b) => b.total))),
   row("  steps", (r) => r.build.at(-1).steps.map((s) => (s === null ? "failed" : `${s.toFixed(1)} s`)).join(" + ")),
-  row("after a one-line UI change", (r) => fmt(r.buildIncremental.map((b) => b.total))),
+  row("rebuild after a one-line UI change (each later deploy)", (r) => fmt(r.buildIncremental.map((b) => b.total))),
 ]));
 out.push("");
 
@@ -171,8 +163,8 @@ if (race && raced.length) {
     rr("warm restart → ready", (r) => fmt(r.warm.map((w) => w.ready))),
     rr("UI edit → visible", (r) => fmt(r.editUi, "s", 3)),
     rr("server edit → visible", (r) => fmt(r.editApi, "s", 3)),
-    rr("production build, clean", (r) => fmt(r.build.map((b) => b.total))),
-    rr("production build after a one-line change", (r) => fmt(r.buildIncremental.map((b) => b.total))),
+    rr("first release build", (r) => fmt(r.build.map((b) => b.total))),
+    rr("rebuild after a one-line change", (r) => fmt(r.buildIncremental.map((b) => b.total))),
     rr("page code gzip -9", (r) => bytes(r.sizes.page.codeGzip)),
     rr("server binary", (r) => bytes(r.sizes.server.binary ?? r.sizes.server.compiledBinary)),
     rr("dev processes, memory", (r) => fmt(r.warm.map((w) => w.devRss), "MiB", 0, MiB)),
