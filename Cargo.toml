@@ -19,7 +19,7 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT"
@@ -28,19 +28,19 @@ authors = ["Hyperish Contributors"]
 
 [workspace.dependencies]
 # Internal crates: path + exact version (hyperish/docs 05-development-rules.md §5).
-hyve = { path = "crates/hyve", version = "=0.1.2", default-features = false }
-hyve-cli = { path = "apps/hyve-cli", version = "=0.1.2" }
-hyve-api = { path = "crates/hyve-api", version = "=0.1.2" }
-hyve-config = { path = "crates/hyve-config", version = "=0.1.2" }
-hyve-core = { path = "crates/hyve-core", version = "=0.1.2" }
-hyve-diagnostics = { path = "crates/hyve-diagnostics", version = "=0.1.2" }
-hyve-macros = { path = "crates/hyve-macros", version = "=0.1.2" }
-hyve-parser = { path = "crates/hyve-parser", version = "=0.1.2" }
-hyve-serde = { path = "crates/hyve-serde", version = "=0.1.2" }
-hyve-state = { path = "crates/hyve-state", version = "=0.1.2" }
-hyve-trace = { path = "crates/hyve-trace", version = "=0.1.2" }
-hyve-update = { path = "crates/hyve-update", version = "=0.1.2" }
-hyve-validate = { path = "crates/hyve-validate", version = "=0.1.2" }
+hyve = { path = "crates/hyve", version = "=0.1.3", default-features = false }
+hyve-cli = { path = "apps/hyve-cli", version = "=0.1.3" }
+hyve-api = { path = "crates/hyve-api", version = "=0.1.3" }
+hyve-config = { path = "crates/hyve-config", version = "=0.1.3" }
+hyve-core = { path = "crates/hyve-core", version = "=0.1.3" }
+hyve-diagnostics = { path = "crates/hyve-diagnostics", version = "=0.1.3" }
+hyve-macros = { path = "crates/hyve-macros", version = "=0.1.3" }
+hyve-parser = { path = "crates/hyve-parser", version = "=0.1.3" }
+hyve-serde = { path = "crates/hyve-serde", version = "=0.1.3" }
+hyve-state = { path = "crates/hyve-state", version = "=0.1.3" }
+hyve-trace = { path = "crates/hyve-trace", version = "=0.1.3" }
+hyve-update = { path = "crates/hyve-update", version = "=0.1.3" }
+hyve-validate = { path = "crates/hyve-validate", version = "=0.1.3" }
 
 # Pinned third-party crates (docs/02-architecture.md §3).
 ariadne = "=0.6.0"
