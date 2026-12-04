@@ -3,7 +3,11 @@
 
 use serge::prelude::*;
 
+// `::` names the library: serge's prelude has names (`web`, …) that would
+// shadow a crate of the same name.
+use ::{{crate}}::app;
+
 fn main() {
     let url = std::env::var("SERGE_API_URL").unwrap_or_else(|_| "http://127.0.0.1:3000/v1".into());
-    {{crate}}::app(RemoteTransport::new(&url).into_arc()).run();
+    app(RemoteTransport::new(&url).into_arc()).run();
 }

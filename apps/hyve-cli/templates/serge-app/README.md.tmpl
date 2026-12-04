@@ -2,6 +2,7 @@
 
 A serge app made by `hyve init`: one UI ({{platforms}}).
 
+{{#runs}}
 ```sh
 hyve dev      # everything below, rebuilt and reloaded when you save
 hyve build    # the optimized build
@@ -15,6 +16,11 @@ hyve build    # the optimized build
 {{#desktop}}
 - the desktop window (`hyve dev --native`: only this)
 {{/desktop}}
+{{/runs}}
+{{^runs}}
+It runs on a phone, so `hyve dev` has nothing to start on this machine; build
+it for one as below.
+{{/runs}}
 {{#ios}}
 
 `hyve build --format ios-sim` builds the app for the iOS simulator with the
@@ -32,16 +38,22 @@ the platform sections of `Cargo.toml`, `src/main.rs`, and `ios/`.
 
 ## Tools
 
+{{#runs}}
 The first `hyve dev` installs the tools it lacks. They are compiled from
 source, so that run takes a few minutes, once. They go into `hyve-tools` in
 Cargo's home (`~/.cargo`), not onto your `PATH`, and tools you installed
 yourself are left as they are. `hyve dev --no-install` installs nothing and
 says what is missing. To install them yourself:
+{{/runs}}
+{{^runs}}
+`hyve build` runs serge's tool, which you install once. It is compiled from
+source, so that takes a few minutes:
+{{/runs}}
 
 ```sh
-cargo install serge-cli --version ={{serge}}
+cargo install serge-cli --version {{serge}}
 {{#web}}
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version ={{wasm_bindgen}}
+cargo install wasm-bindgen-cli --version {{wasm_bindgen}}
 {{/web}}
 ```

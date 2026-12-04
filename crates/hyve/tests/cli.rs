@@ -76,7 +76,9 @@ fn help_and_version() {
     // The overview: one line per command, and no colour into a pipe.
     let help = String::from_utf8_lossy(&hyve(&d, &["--help"]).stdout).into_owned();
     assert!(help.contains("Usage: hyve <command>"), "{help}");
-    for command in ["init", "dev", "test", "build", "lint", "codegen", "update"] {
+    for command in [
+        "init", "add", "remove", "dev", "test", "build", "lint", "codegen", "update",
+    ] {
         assert!(
             help.lines()
                 .any(|line| line.trim_start().starts_with(command)),
@@ -95,7 +97,13 @@ fn help_and_version() {
         let o = hyve(&d, &args);
         assert!(o.status.success(), "{}", stderr(&o));
         let page = String::from_utf8_lossy(&o.stdout).into_owned();
-        for option in ["--web", "--native", "--no-install", "--verbose"] {
+        for option in [
+            "--web",
+            "--native",
+            "--no-install",
+            "--verbose",
+            "--timings",
+        ] {
             assert!(page.contains(option), "{option}: {page}");
         }
     }
@@ -103,10 +111,61 @@ fn help_and_version() {
     for option in ["--template", "--platforms", "--yes", "--force"] {
         assert!(page.contains(option), "{option}: {page}");
     }
+    let page = String::from_utf8_lossy(&hyve(&d, &["add", "--help"]).stdout).into_owned();
+    for option in [
+        "ui <name>",
+        "api <name>",
+        "lib <name>",
+        "--platforms",
+        "--port",
+        "--api",
+    ] {
+        assert!(page.contains(option), "{option}: {page}");
+    }
+    let page = String::from_utf8_lossy(&hyve(&d, &["help", "remove"]).stdout).into_owned();
+    for option in ["--yes", "--force", "--keep-files"] {
+        assert!(page.contains(option), "{option}: {page}");
+    }
+    let words = page.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        words.contains("take it out of members and into [workspace] exclude; keep its folder"),
+        "{page}"
+    );
     assert!(
         !d.join("Cargo.toml").exists(),
         "`init --help` writes nothing"
     );
+    // After other arguments too, as `cargo new x --help`.
+    for (args, title) in [
+        (&["init", "my-app", "--help"][..], "hyve init"),
+        (&["add", "ui", "--help"], "hyve add"),
+        (&["add", "ui", "admin", "-h"], "hyve add"),
+        (&["dev", "web", "--help"], "hyve dev"),
+    ] {
+        let o = hyve(&d, args);
+        assert!(o.status.success(), "{args:?}: {}", stderr(&o));
+        assert!(stdout(&o).starts_with(title), "{args:?}: {}", stdout(&o));
+    }
+    assert!(!d.join("my-app").exists());
+    // Every page fits a default window (80 columns; a pipe gets that
+    // width), so a terminal breaks no word of it.
+    for args in [
+        &["--help"][..],
+        &["init", "--help"],
+        &["add", "--help"],
+        &["remove", "--help"],
+        &["dev", "--help"],
+        &["lint", "--help"],
+        &["build", "--help"],
+    ] {
+        let page = stdout(&hyve(&d, args));
+        for line in page.lines() {
+            assert!(line.chars().count() <= 80, "{args:?}: {line:?}");
+        }
+    }
+    let overview = stdout(&hyve(&d, &["--help"]));
+    let words = overview.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(words.contains("exits 128+n (Ctrl-C 130)"), "{overview}");
 }
 
 #[test]
@@ -321,6 +380,1452 @@ fn init_writes_a_template_and_never_overwrites() {
     assert!(!d.join("1app").exists());
 }
 
+fn cargo_metadata(dir: &Path) -> Output {
+    Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+        .args([
+            "metadata",
+            "--no-deps",
+            "--offline",
+            "--format-version",
+            "1",
+        ])
+        .current_dir(dir)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn init_monorepo_writes_explicit_members() {
+    let d = temp(&[]);
+    let o = hyve(&d, &["init", "mono", "--template", "monorepo"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let said = String::from_utf8_lossy(&o.stdout).into_owned();
+    assert!(
+        said.contains("Created mono · monorepo: web (web), api, shared"),
+        "{said}"
+    );
+    assert!(said.contains("13 files in ./mono"), "{said}");
+    let typed: Vec<&str> = said.lines().map(str::trim).collect();
+    assert!(typed.contains(&"cd mono"), "{said}");
+    assert!(
+        typed.iter().any(|line| line.starts_with("hyve add  ")),
+        "{said}"
+    );
+    let mono = d.join("mono");
+    for f in [
+        "Cargo.toml",
+        "hyve.toml",
+        "README.md",
+        ".gitignore",
+        "migrations/0001_notes.sql",
+        "apps/web/Cargo.toml",
+        "apps/web/src/lib.rs",
+        "apps/web/src/notes.rs",
+        "apps/api/Cargo.toml",
+        "apps/api/src/main.rs",
+        "apps/api/tests/notes.rs",
+        "crates/shared/Cargo.toml",
+        "crates/shared/src/lib.rs",
+    ] {
+        assert!(mono.join(f).is_file(), "{f}");
+    }
+    assert!(!mono.join("apps/web/src/main.rs").exists());
+    let root = std::fs::read_to_string(mono.join("Cargo.toml")).unwrap();
+    assert!(
+        root.contains(
+            "members = [\n    \"apps/api\",\n    \"apps/web\",\n    \"crates/shared\",\n]\n"
+        ),
+        "{root}"
+    );
+    assert!(root.contains("hyve = { version = \"=0.1.2\""), "{root}");
+    assert_eq!(root.matches("[profile").count(), 1, "{root}");
+    let web = std::fs::read_to_string(mono.join("apps/web/Cargo.toml")).unwrap();
+    assert!(web.contains("dev-port = 8080"), "{web}");
+    let api = std::fs::read_to_string(mono.join("apps/api/Cargo.toml")).unwrap();
+    assert!(api.contains("server-port = 3000"), "{api}");
+    for member in ["apps/web", "apps/api", "crates/shared"] {
+        let manifest = std::fs::read_to_string(mono.join(member).join("Cargo.toml")).unwrap();
+        assert!(!manifest.contains("[profile"), "{member}: {manifest}");
+    }
+    // Cargo reads it as written: three members and what `hyve dev` needs.
+    let meta = cargo_metadata(&mono);
+    assert!(meta.status.success(), "{}", stderr(&meta));
+    let meta = String::from_utf8_lossy(&meta.stdout).into_owned();
+    for needed in [
+        "\"name\":\"web\"",
+        "\"name\":\"api\"",
+        "\"name\":\"shared\"",
+        "\"dev-port\":8080",
+        "\"server-port\":3000",
+    ] {
+        assert!(meta.contains(needed), "{needed}: {meta}");
+    }
+    // No staging folder is left beside it.
+    let left: Vec<_> = std::fs::read_dir(&d)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["mono"]);
+}
+
+#[test]
+fn init_refuses_inside_a_workspace() {
+    let d = temp(&[("Cargo.toml", "[workspace]\nmembers = []\n")]);
+    let o = hyve(&d, &["init", "tools"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    let err = stderr(&o);
+    assert!(
+        err.contains("./tools would be inside the Cargo workspace")
+            && err.contains("`hyve add ui tools`")
+            && err.contains("`hyve init tools --standalone`"),
+        "{err}"
+    );
+    assert!(!d.join("tools").exists());
+    // Deeper down as well, and with `.`.
+    std::fs::create_dir_all(d.join("apps/here")).unwrap();
+    let o = hyve(&d.join("apps/here"), &["init", "."]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(!d.join("apps/here/Cargo.toml").exists());
+}
+
+#[test]
+fn init_standalone_inside_a_workspace() {
+    let d = temp(&[("Cargo.toml", "[workspace]\nmembers = []\n")]);
+    let o = hyve(
+        &d,
+        &["init", "tools", "--standalone", "--template", "serge-app"],
+    );
+    assert!(o.status.success(), "{}", stderr(&o));
+    let manifest = std::fs::read_to_string(d.join("tools/Cargo.toml")).unwrap();
+    assert!(manifest.trim_end().ends_with("[workspace]"), "{manifest}");
+    // Cargo takes it as a workspace of its own.
+    let meta = cargo_metadata(&d.join("tools"));
+    assert!(meta.status.success(), "{}", stderr(&meta));
+    // A list without a pattern does not take it in: the root is left as it
+    // was.
+    assert_eq!(
+        std::fs::read_to_string(d.join("Cargo.toml")).unwrap(),
+        "[workspace]\nmembers = []\n"
+    );
+    assert!(cargo_metadata(&d).status.success());
+}
+
+/// A pattern in the members of the workspace around a separate project
+/// (`crates/*`, the usual form) would take it in, and Cargo would then fail
+/// on every command there ("multiple workspace roots"): the folder goes in
+/// that workspace's `exclude`, for every template.
+#[test]
+fn init_standalone_is_kept_out_of_a_pattern_in_members() {
+    let d = temp(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n",
+        ),
+        (
+            "crates/a/Cargo.toml",
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("crates/a/src/lib.rs", ""),
+    ]);
+    assert!(cargo_metadata(&d).status.success());
+    for (folder, template) in [("crates/t", "serge-app"), ("crates/m", "monorepo")] {
+        let o = hyve(
+            &d,
+            &["init", folder, "--standalone", "--template", template],
+        );
+        assert!(o.status.success(), "{}", stderr(&o));
+        assert!(
+            stdout(&o).contains(&format!(
+                "Cargo.toml: {folder} added to [workspace] exclude"
+            )),
+            "{}",
+            stdout(&o)
+        );
+        let meta = cargo_metadata(&d);
+        assert!(meta.status.success(), "{folder}: {}", stderr(&meta));
+        assert!(cargo_metadata(&d.join(folder)).status.success(), "{folder}");
+    }
+    let root = std::fs::read_to_string(d.join("Cargo.toml")).unwrap();
+    assert!(
+        root.contains("exclude = [\n    \"crates/m\",\n    \"crates/t\",\n]\n")
+            && root.contains("members = [\"crates/*\"]"),
+        "{root}"
+    );
+    // Left out already, under a folder `exclude` lists: nothing is added.
+    let left_out = "[workspace]\nmembers = [\"crates/*\"]\nexclude = [\"crates/x\"]\n";
+    std::fs::write(d.join("Cargo.toml"), left_out).unwrap();
+    let o = hyve(
+        &d,
+        &[
+            "init",
+            "crates/x",
+            "--standalone",
+            "--template",
+            "serge-app",
+        ],
+    );
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(!stdout(&o).contains("exclude"), "{}", stdout(&o));
+    assert_eq!(
+        std::fs::read_to_string(d.join("Cargo.toml")).unwrap(),
+        left_out
+    );
+    // What `--force` cannot replace, a folder where a file goes, is said
+    // before anything is written, and the root stays as it was.
+    let globbed = "[workspace]\nmembers = [\"crates/*\"]\n";
+    let r = temp(&[
+        ("Cargo.toml", globbed),
+        (
+            "crates/a/Cargo.toml",
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("crates/a/src/lib.rs", ""),
+        ("crates/v/Cargo.toml/in-the-way", ""),
+        ("crates/w/src/lib.rs/in-the-way", ""),
+    ]);
+    for (folder, said) in [
+        (
+            "crates/v",
+            "Cargo.toml in ./crates/v is a folder where the project needs a file",
+        ),
+        (
+            "crates/w",
+            "src/lib.rs in ./crates/w is a folder where the project needs a file",
+        ),
+    ] {
+        let o = hyve(
+            &r,
+            &[
+                "init",
+                folder,
+                "--standalone",
+                "--force",
+                "--template",
+                "serge-app",
+            ],
+        );
+        assert_eq!(o.status.code(), Some(1), "{folder}: {}", stdout(&o));
+        assert!(stderr(&o).contains(said), "{folder}: {}", stderr(&o));
+        assert_eq!(
+            std::fs::read_to_string(r.join("Cargo.toml")).unwrap(),
+            globbed
+        );
+        assert!(!r.join(folder).join("Cargo.toml").is_file(), "{folder}");
+        std::fs::remove_dir_all(r.join(folder)).unwrap();
+    }
+    // A write that fails once the new Cargo.toml, a workspace of its own,
+    // is written keeps the exclude, which Cargo then needs to read the
+    // workspace around it.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let src = r.join("crates/u/src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o555)).unwrap();
+        // Someone who may write anywhere (root) is not stopped this way.
+        if std::fs::write(src.join("probe"), "").is_err() {
+            let o = hyve(
+                &r,
+                &[
+                    "init",
+                    "crates/u",
+                    "--standalone",
+                    "--template",
+                    "serge-app",
+                ],
+            );
+            assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
+            let root = std::fs::read_to_string(r.join("Cargo.toml")).unwrap();
+            assert!(root.contains("\"crates/u\""), "{root}");
+            assert!(r.join("crates/u/Cargo.toml").is_file());
+            let meta = cargo_metadata(&r);
+            assert!(meta.status.success(), "{}", stderr(&meta));
+        }
+        std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    // When nothing of the project could be written, the root is put back as
+    // it was and the folders made on the way go again: a folder nobody may
+    // write in (crates/p), and a umask that makes every folder `hyve init`
+    // creates one (crates/q/sub).
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let f = temp(&[("Cargo.toml", globbed)]);
+        let locked = f.join("crates/p");
+        std::fs::create_dir_all(&locked).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+        // Someone who may write anywhere (root) is not stopped this way.
+        if std::fs::write(locked.join("probe"), "").is_err() {
+            let o = hyve(
+                &f,
+                &[
+                    "init",
+                    "crates/p",
+                    "--standalone",
+                    "--template",
+                    "serge-app",
+                ],
+            );
+            assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
+            assert_eq!(
+                std::fs::read_to_string(f.join("Cargo.toml")).unwrap(),
+                globbed
+            );
+            assert!(!locked.join("Cargo.toml").exists());
+            let o = Command::new("sh")
+                .args([
+                    "-c",
+                    "umask 0333 && exec \"$0\" init crates/q/sub --standalone --template serge-app",
+                    env!("CARGO_BIN_EXE_hyve"),
+                ])
+                .current_dir(&f)
+                .output()
+                .unwrap();
+            assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
+            assert_eq!(
+                std::fs::read_to_string(f.join("Cargo.toml")).unwrap(),
+                globbed
+            );
+            assert!(!f.join("crates/q").exists());
+        }
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    // Deeper down, the folder made on the way is the one left out: Cargo
+    // takes `crates/s` in, with a Cargo.toml or without one.
+    let s = temp(&[
+        ("Cargo.toml", globbed),
+        (
+            "crates/a/Cargo.toml",
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("crates/a/src/lib.rs", ""),
+    ]);
+    let o = hyve(
+        &s,
+        &[
+            "init",
+            "crates/s/sub",
+            "--standalone",
+            "--template",
+            "serge-app",
+        ],
+    );
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        stdout(&o).contains("Cargo.toml: crates/s added to [workspace] exclude"),
+        "{}",
+        stdout(&o)
+    );
+    let meta = cargo_metadata(&s);
+    assert!(meta.status.success(), "{}", stderr(&meta));
+    assert!(cargo_metadata(&s.join("crates/s/sub")).status.success());
+    // A root hyve does not edit (a link) is said, with the line to add,
+    // and nothing is written.
+    #[cfg(unix)]
+    {
+        let real = d.join("real.toml");
+        std::fs::write(&real, "[workspace]\nmembers = [\"apps/*\"]\n").unwrap();
+        std::fs::remove_file(d.join("Cargo.toml")).unwrap();
+        std::os::unix::fs::symlink(&real, d.join("Cargo.toml")).unwrap();
+        let o = hyve(
+            &d,
+            &["init", "apps/u", "--standalone", "--template", "serge-app"],
+        );
+        assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
+        assert!(
+            stderr(&o).contains("add \"apps/u\" to [workspace] exclude there")
+                && stderr(&o).contains("`hyve init apps/u --standalone --template serge-app`"),
+            "{}",
+            stderr(&o)
+        );
+        assert!(!d.join("apps/u").exists());
+        assert_eq!(
+            std::fs::read_to_string(&real).unwrap(),
+            "[workspace]\nmembers = [\"apps/*\"]\n"
+        );
+    }
+}
+
+/// Without a terminal, what to do instead fits what the options asked
+/// for, and each suggested command works as typed.
+#[test]
+fn init_inside_a_workspace_says_what_fits() {
+    let d = temp(&[("Cargo.toml", "[workspace]\nmembers = []\n")]);
+    let o = hyve(&d, &["init", "billing", "--template", "orbic-service"]);
+    assert_eq!(o.status.code(), Some(1));
+    let err = stderr(&o);
+    assert!(
+        err.contains("`hyve add api billing`")
+            && err.contains("`hyve init billing --template orbic-service --standalone`")
+            && !err.contains("add ui"),
+        "{err}"
+    );
+    let o = hyve(&d, &["init", "w", "--platforms", "web,desktop"]);
+    assert!(
+        stderr(&o).contains("`hyve add ui w --platforms web,desktop`")
+            && stderr(&o).contains("`hyve init w --platforms web,desktop --standalone`"),
+        "{}",
+        stderr(&o)
+    );
+    let o = hyve(&d, &["init", "notes", "--template", "fullstack"]);
+    assert!(
+        stderr(&o).contains(
+            "`hyve add api notes-api` and `hyve add ui notes --api notes-api` add an API server and its UI"
+        ),
+        "{}",
+        stderr(&o)
+    );
+    let o = hyve(&d, &["init", "m", "--template", "monorepo"]);
+    assert!(
+        !stderr(&o).contains("hyve add") && stderr(&o).contains("--standalone`"),
+        "{}",
+        stderr(&o)
+    );
+    // A root with a package of its own is no monorepo: no `hyve add`.
+    let one = temp(&[(
+        "Cargo.toml",
+        "[package]\nname = \"one\"\nversion = \"0.1.0\"\n\n[workspace]\n",
+    )]);
+    let o = hyve(&one, &["init", "x"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(
+        !stderr(&o).contains("`hyve add ui")
+            && stderr(&o).contains("is one package")
+            && stderr(&o).contains("`hyve init x --standalone`"),
+        "{}",
+        stderr(&o)
+    );
+    assert!(!one.join("x").exists() && !d.join("billing").exists());
+}
+
+/// A name that would write a project that does not build, or fails `hyve
+/// lint`, is refused with the reason, and nothing is written.
+#[test]
+fn init_refuses_names_rust_or_cargo_cannot_take() {
+    let d = temp(&[]);
+    for (name, why) in [
+        ("MyApp", "package names are lowercase, like `my-app`"),
+        ("match", "`match` is a Rust keyword"),
+        ("gen", "`gen` is a Rust keyword"),
+        ("serge", "`serge` is a crate the project depends on"),
+        ("build", "Cargo builds into a folder called `build`"),
+        ("deps", "Cargo builds into a folder called `deps`"),
+    ] {
+        let o = hyve(&d, &["init", name]);
+        assert_eq!(o.status.code(), Some(2), "{name}");
+        assert!(stderr(&o).contains(why), "{name}: {}", stderr(&o));
+        assert!(!d.join(name).exists(), "{name}");
+    }
+    // A monorepo's packages have names of their own, so its name is taken
+    // as it is; with the template still to choose, the help says so.
+    let o = hyve(&d, &["init", "MyCo"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(
+        stderr(&o).contains(
+            "the folder's name names the package: `hyve init my-co`; a monorepo takes it as it is: `hyve init MyCo --template monorepo`"
+        ),
+        "{}",
+        stderr(&o)
+    );
+    for name in ["MyCo", "serge", "build"] {
+        let o = hyve(&d, &["init", name, "--template", "monorepo"]);
+        assert!(o.status.success(), "{name}: {}", stderr(&o));
+        let meta = cargo_metadata(&d.join(name));
+        assert!(meta.status.success(), "{name}: {}", stderr(&meta));
+    }
+    let o = hyve(&d, &["init", "my.co", "--template", "monorepo"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(
+        stderr(&o).contains("`my.co` cannot name the project"),
+        "{}",
+        stderr(&o)
+    );
+    // The folder's own name too.
+    let mine = d.join("MyThing");
+    std::fs::create_dir(&mine).unwrap();
+    let o = hyve(&mine, &["init"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(stderr(&o).contains("lowercase"), "{}", stderr(&o));
+    assert_eq!(std::fs::read_dir(&mine).unwrap().count(), 0);
+}
+
+/// Where the project goes is said plainly: a file in the way, `..`, an
+/// absolute path and `./`.
+#[test]
+fn init_paths_are_resolved_and_shown_plainly() {
+    let d = temp(&[("afile", "mine\n")]);
+    for path in ["afile", "afile/sub"] {
+        let o = hyve(&d, &["init", path]);
+        assert_eq!(o.status.code(), Some(1), "{path}");
+        assert!(
+            stderr(&o).contains("./afile is a file, not a folder"),
+            "{path}: {}",
+            stderr(&o)
+        );
+    }
+    assert_eq!(std::fs::read_to_string(d.join("afile")).unwrap(), "mine\n");
+    // `..` is the folder above, and names the package after it.
+    let inner = d.join("outer/inner");
+    std::fs::create_dir_all(&inner).unwrap();
+    let o = hyve(&inner, &["init", "..", "--template", "serge-app"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let said = stdout(&o);
+    assert!(
+        said.contains("Created outer") && said.contains("files in .."),
+        "{said}"
+    );
+    let manifest = std::fs::read_to_string(d.join("outer/Cargo.toml")).unwrap();
+    assert!(manifest.contains("name = \"outer\""), "{manifest}");
+    // An absolute path below this folder reads as a relative one.
+    let abs = d.join("abs");
+    let o = hyve(
+        &d,
+        &["init", abs.to_str().unwrap(), "--template", "serge-app"],
+    );
+    assert!(o.status.success(), "{}", stderr(&o));
+    let said = stdout(&o);
+    assert!(
+        said.contains("files in ./abs") && !said.contains(".//"),
+        "{said}"
+    );
+    assert!(said.lines().any(|l| l.trim() == "cd abs"), "{said}");
+    // `./` is this folder, as `.` is.
+    let here = d.join("here");
+    std::fs::create_dir(&here).unwrap();
+    let o = hyve(&here, &["init", "./", "--template", "serge-app"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let said = stdout(&o);
+    assert!(
+        said.contains("files in this folder") && !said.contains("cd "),
+        "{said}"
+    );
+}
+
+/// `--dev` for an app that runs only on a phone writes it and says why
+/// nothing starts, rather than failing after writing it.
+#[test]
+fn init_dev_on_a_phone_app_starts_nothing() {
+    let d = temp(&[]);
+    let o = hyve(
+        &d,
+        &[
+            "init",
+            "ph",
+            "--template",
+            "serge-app",
+            "--platforms",
+            "ios",
+            "--dev",
+        ],
+    );
+    assert!(o.status.success(), "{}", stderr(&o));
+    let said = stdout(&o);
+    assert!(
+        said.contains("Not starting `hyve dev`: ph runs only on a phone")
+            && said.contains("hyve build --format ios-sim")
+            && !said.contains("installs the build tools"),
+        "{said}"
+    );
+    assert!(!stderr(&o).contains("next time"), "{}", stderr(&o));
+    assert!(d.join("ph/Cargo.toml").is_file());
+}
+
+#[test]
+fn init_accepts_equals_form() {
+    let d = temp(&[]);
+    let o = hyve(
+        &d,
+        &[
+            "init",
+            "eq",
+            "--template=serge-app",
+            "--platforms=web,desktop",
+        ],
+    );
+    assert!(o.status.success(), "{}", stderr(&o));
+    let said = String::from_utf8_lossy(&o.stdout).into_owned();
+    assert!(said.contains("UI app for web, desktop"), "{said}");
+    // `.` is this folder: no `cd`, and it says so.
+    let here = d.join("here");
+    std::fs::create_dir(&here).unwrap();
+    std::fs::write(here.join("notes.txt"), "mine\n").unwrap();
+    let o = hyve(&here, &["init", ".", "--template", "serge-app"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let said = String::from_utf8_lossy(&o.stdout).into_owned();
+    assert!(said.contains("files in this folder"), "{said}");
+    assert!(said.contains("kept 1 file that was here"), "{said}");
+    assert!(!said.lines().any(|l| l.trim().starts_with("cd ")), "{said}");
+    assert_eq!(
+        std::fs::read_to_string(here.join("notes.txt")).unwrap(),
+        "mine\n"
+    );
+    assert!(here.join("Cargo.toml").is_file());
+}
+
+#[test]
+fn init_bogus_option_does_not_offer_package() {
+    let d = temp(&[]);
+    let o = hyve(&d, &["init", "--bogus"]);
+    assert_eq!(o.status.code(), Some(2));
+    let err = stderr(&o);
+    assert!(err.contains("unknown option `--bogus`"), "{err}");
+    assert!(!err.contains("--package"), "{err}");
+    let o = hyve(&d, &["init", "--temlpate", "fullstack"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(
+        stderr(&o).contains("did you mean `--template`?"),
+        "{}",
+        stderr(&o)
+    );
+    assert!(!d.join("fullstack").exists());
+}
+
+fn stdout(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+/// `git` in `dir`, with no configuration of the machine's.
+fn git(dir: &Path, args: &[&str]) {
+    let o = Command::new("git")
+        .args([
+            "-c",
+            "user.name=hyve",
+            "-c",
+            "user.email=hyve@example.com",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        )
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "git {args:?}: {}", stderr(&o));
+}
+
+/// `members = [...]` of a root manifest, as listed.
+fn listed(root: &str) -> Vec<String> {
+    root.lines()
+        .skip_while(|l| !l.starts_with("members = ["))
+        .skip(1)
+        .take_while(|l| l.trim() != "]")
+        .map(|l| l.trim().trim_end_matches(',').trim_matches('"').to_owned())
+        .collect()
+}
+
+#[test]
+fn add_and_remove_keep_members() {
+    let d = temp(&[]);
+    let o = hyve(&d, &["init", "mono", "--template", "monorepo"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let mono = d.join("mono");
+    let root = || std::fs::read_to_string(mono.join("Cargo.toml")).unwrap();
+    let read = |p: &str| std::fs::read_to_string(mono.join(p)).unwrap();
+
+    // A UI app: the next page port after web's 8080.
+    let o = hyve(&mono, &["add", "ui", "admin"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        stdout(&o).contains("Added admin · UI app for web")
+            && stdout(&o).contains("http://127.0.0.1:8081/"),
+        "{}",
+        stdout(&o)
+    );
+    assert_eq!(
+        listed(&root()),
+        ["apps/admin", "apps/api", "apps/web", "crates/shared"]
+    );
+    let admin = read("apps/admin/Cargo.toml");
+    for line in [
+        "name = \"admin\"",
+        "dev-port = 8081",
+        "web = true",
+        "hyve.workspace = true",
+    ] {
+        assert!(admin.contains(line), "{line}: {admin}");
+    }
+    // An API server: the next server port after api's 3000, and its own
+    // address variable.
+    let o = hyve(&mono, &["add", "api", "billing"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stdout(&o).contains("BILLING_ADDR"), "{}", stdout(&o));
+    assert!(read("apps/billing/Cargo.toml").contains("server-port = 3001"));
+    assert!(read("apps/billing/src/main.rs").contains("const ADDR_ENV: &str = \"BILLING_ADDR\";"));
+    // A library: a member and a workspace dependency.
+    let o = hyve(&mono, &["add", "lib", "common", "--yes"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        root().contains(
+            "shared = { path = \"crates/shared\" }\ncommon = { path = \"crates/common\" }\n"
+        ),
+        "{}",
+        root()
+    );
+    assert!(
+        stdout(&o).contains("common.workspace = true"),
+        "{}",
+        stdout(&o)
+    );
+    let meta = cargo_metadata(&mono);
+    assert!(meta.status.success(), "{}", stderr(&meta));
+    let meta = stdout(&meta);
+    for needed in [
+        "\"name\":\"admin\"",
+        "\"name\":\"billing\"",
+        "\"name\":\"common\"",
+        "\"server-port\":3001",
+    ] {
+        assert!(meta.contains(needed), "{needed}: {meta}");
+    }
+
+    // A clash fails and leaves the root as it was; a bad name, an unknown
+    // kind and a missing name are usage errors.
+    let before = root();
+    for (args, code) in [
+        (&["add", "ui", "admin"][..], 1),
+        (&["add", "lib", "shared"], 1),
+        (&["add", "api", "web"], 1),
+        (&["add", "ui", "1bad"], 2),
+        // A name that would not build or would fail `hyve lint`: a
+        // keyword, capitals, a crate the members depend on.
+        (&["add", "ui", "gen"], 2),
+        (&["add", "lib", "MyLib"], 2),
+        (&["add", "ui", "serge"], 2),
+        (&["add", "uii", "x"], 2),
+        (&["add", "ui"], 2),
+        (&["add"], 2),
+        (&["add", "ui", "x", "--port", "8080"], 1),
+        (&["add", "ui", "x", "--api", "nope"], 2),
+    ] {
+        let o = hyve(&mono, args);
+        assert_eq!(o.status.code(), Some(code), "{args:?}: {}", stderr(&o));
+        assert_eq!(root(), before, "{args:?}");
+    }
+    for folder in [
+        "apps/x",
+        "apps/1bad",
+        "apps/gen",
+        "crates/MyLib",
+        "apps/serge",
+    ] {
+        assert!(!mono.join(folder).exists(), "{folder}");
+    }
+    let o = hyve(&mono, &["add", "uii", "x"]);
+    assert!(
+        stderr(&o).contains("did you mean `hyve add ui`?"),
+        "{}",
+        stderr(&o)
+    );
+
+    // Removing: what others depend on stays, unless they go too.
+    git(&mono, &["init", "-q"]);
+    git(&mono, &["add", "-A"]);
+    git(&mono, &["commit", "-q", "-m", "init"]);
+    let o = hyve(&mono, &["remove", "shared", "--yes"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("shared is used by api and web")
+            && stderr(&o).contains("hyve remove api web shared"),
+        "{}",
+        stderr(&o)
+    );
+    // Outside a terminal, it is said with --yes.
+    let o = hyve(&mono, &["remove", "admin"]);
+    assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("hyve remove admin --yes"),
+        "{}",
+        stderr(&o)
+    );
+    let o = hyve(&mono, &["remove", "nope", "--yes"]);
+    assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
+    assert_eq!(root(), before);
+    let o = hyve(&mono, &["remove", "web", "apps/api", "shared", "--yes"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        stdout(&o).contains("Removed web, api and shared"),
+        "{}",
+        stdout(&o)
+    );
+    assert_eq!(
+        listed(&root()),
+        ["apps/admin", "apps/billing", "crates/common"]
+    );
+    assert!(!root().contains("shared ="), "{}", root());
+    for gone in ["apps/web", "apps/api", "crates/shared"] {
+        assert!(!mono.join(gone).exists(), "{gone}");
+    }
+    assert!(mono.join("migrations").is_dir(), "the database stays");
+    assert!(cargo_metadata(&mono).status.success());
+
+    // Work git does not have is deleted only when that is said too.
+    std::fs::write(mono.join("apps/billing/src/extra.rs"), "// mine\n").unwrap();
+    let before = root();
+    let o = hyve(&mono, &["remove", "billing", "--yes"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("work git does not have: src/extra.rs (new)"),
+        "{}",
+        stderr(&o)
+    );
+    assert!(mono.join("apps/billing/src/extra.rs").exists());
+    assert_eq!(root(), before);
+    let o = hyve(&mono, &["remove", "billing", "--yes", "--force"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(!mono.join("apps/billing").exists());
+    // `--keep-files` takes it off the list and puts it in `exclude`, and
+    // says how it becomes a member again.
+    let o = hyve(&mono, &["remove", "common", "--yes", "--keep-files"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(mono.join("crates/common/Cargo.toml").exists());
+    assert_eq!(listed(&root()), ["apps/admin"]);
+    assert!(
+        root().contains("exclude = [\n    \"crates/common\",\n]"),
+        "{}",
+        root()
+    );
+    assert!(
+        stdout(&o).contains("put in [workspace] exclude (it builds once back in members)"),
+        "{}",
+        stdout(&o)
+    );
+    // hyve in the kept folder says where it is, not to make a monorepo.
+    let o = hyve(&mono.join("crates/common"), &["add", "lib", "x"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("crates/common is inside the workspace at")
+            && stderr(&o).contains("put \"crates/common\" back in [workspace] members")
+            && !stderr(&o).contains("--template monorepo"),
+        "{}",
+        stderr(&o)
+    );
+    // Put back in members, and later deleted for good: its line in
+    // `exclude` goes with it, and the list with its last line.
+    let back = root().replace(
+        "    \"apps/admin\",\n",
+        "    \"apps/admin\",\n    \"crates/common\",\n",
+    );
+    std::fs::write(mono.join("Cargo.toml"), back).unwrap();
+    let o = hyve(&mono, &["remove", "common", "--yes", "--force"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(!mono.join("crates/common").exists());
+    assert!(!root().contains("exclude"), "{}", root());
+    assert!(
+        stdout(&o).contains("\"crates/common\" out of [workspace] exclude"),
+        "{}",
+        stdout(&o)
+    );
+    // The last member stays.
+    let o = hyve(&mono, &["remove", "admin", "--yes", "--force"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(stderr(&o).contains("needs one member"), "{}", stderr(&o));
+    assert!(mono.join("apps/admin").exists());
+}
+
+#[test]
+fn add_refuses_a_single_package() {
+    let d = temp(&[]);
+    let o = hyve(&d, &["init", "app", "--template", "serge-app"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let app = d.join("app");
+    let before = std::fs::read_to_string(app.join("Cargo.toml")).unwrap();
+    let o = hyve(&app, &["add", "ui", "admin"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("app is one package; `hyve add` adds apps to a monorepo")
+            && stderr(&o).contains("--template monorepo"),
+        "{}",
+        stderr(&o)
+    );
+    let o = hyve(&app, &["remove", "app", "--yes"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(stderr(&o).contains("nothing to remove"), "{}", stderr(&o));
+    assert_eq!(
+        std::fs::read_to_string(app.join("Cargo.toml")).unwrap(),
+        before
+    );
+    assert!(!app.join("apps").exists());
+    // Outside any workspace: says how to make one.
+    let o = hyve(&d, &["add", "ui", "admin"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(stderr(&o).contains("--template monorepo"), "{}", stderr(&o));
+}
+
+#[test]
+fn add_reports_an_unreadable_workspace_table() {
+    let root =
+        "[workspace]\nresolver = \"3\"\nexclude = [\"\"\"tools\"\"\"]\nmembers = [\"apps/web\"]\n";
+    let d = temp(&[
+        ("Cargo.toml", root),
+        (
+            "apps/web/Cargo.toml",
+            "[package]\nname = \"web\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("apps/web/src/lib.rs", ""),
+    ]);
+    // Cargo reads it; hyve's reader does not.
+    assert!(cargo_metadata(&d).status.success());
+    let o = hyve(&d, &["add", "lib", "common"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    let err = stderr(&o);
+    assert!(
+        err.contains("uses syntax hyve does not read (line 3: multi-line strings)")
+            && err.contains(
+                "nothing was written; add \"crates/common\" to [workspace] members by hand"
+            ),
+        "{err}"
+    );
+    assert_eq!(std::fs::read_to_string(d.join("Cargo.toml")).unwrap(), root);
+    assert!(!d.join("crates").exists());
+    let o = hyve(&d, &["remove", "web", "--yes", "--force"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(d.join("apps/web/Cargo.toml").exists());
+}
+
+/// When Cargo does not take the edited root, `hyve add` and `hyve remove`
+/// put it back and leave no folder of theirs.
+#[test]
+fn an_edit_cargo_refuses_is_put_back() {
+    let a = "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+    let b = "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+    // An inherited dependency Cargo cannot read: the root is fine until a
+    // member uses it.
+    let root = "[workspace]\nresolver = \"3\"\nmembers = [\n    \"libs/a\",\n    \"libs/b\",\n]\n\n[workspace.dependencies]\nhyve = \"not a version\"\n";
+    let d = temp(&[
+        ("Cargo.toml", root),
+        ("libs/a/Cargo.toml", a),
+        ("libs/a/src/lib.rs", ""),
+        ("libs/b/Cargo.toml", b),
+        ("libs/b/src/lib.rs", ""),
+    ]);
+    let o = hyve(&d, &["add", "api", "x", "--port", "13002"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("Cargo does not take apps/x as a member")
+            && stderr(&o).contains("Cargo.toml is as it was"),
+        "{}",
+        stderr(&o)
+    );
+    assert_eq!(std::fs::read_to_string(d.join("Cargo.toml")).unwrap(), root);
+    assert!(!d.join("apps").exists(), "the folder it made is gone too");
+    assert!(!d.join("hyve.toml").exists(), "and the settings it made");
+    #[cfg(unix)]
+    {
+        // A Cargo that refuses what `hyve remove` wrote: its second
+        // `metadata` (the check after the edit) fails.
+        use std::os::unix::fs::PermissionsExt;
+        let wrapper = d.join("refusing-cargo");
+        std::fs::write(
+            &wrapper,
+            "#!/bin/sh\nif [ \"$1\" = metadata ]; then\n  n=$(cat \"$COUNT\" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > \"$COUNT\"\n  if [ $n -ge 2 ]; then\n    if [ -n \"$THEIRS\" ]; then echo \"$THEIRS\" >> Cargo.toml; fi\n    echo 'error: refused for the test' >&2; exit 101\n  fi\nfi\nexec \"$REAL_CARGO\" \"$@\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_hyve"))
+            .args(["remove", "b", "--yes", "--force"])
+            .current_dir(&d)
+            .env("CARGO", &wrapper)
+            .env(
+                "REAL_CARGO",
+                std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()),
+            )
+            .env("COUNT", d.join("count"))
+            .env("CARGO_NET_OFFLINE", "true")
+            .output()
+            .unwrap();
+        assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+        assert!(
+            stderr(&o).contains("refused for the test")
+                && stderr(&o).contains("Cargo.toml is as it was"),
+            "{}",
+            stderr(&o)
+        );
+        assert_eq!(std::fs::read_to_string(d.join("Cargo.toml")).unwrap(), root);
+        assert!(d.join("libs/b/Cargo.toml").exists());
+        // Written again by someone else before Cargo's word came: what is
+        // there now stays, and hyve says so rather than "as it was".
+        std::fs::remove_file(d.join("count")).unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_hyve"))
+            .args(["remove", "b", "--yes", "--force"])
+            .current_dir(&d)
+            .env("CARGO", &wrapper)
+            .env(
+                "REAL_CARGO",
+                std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()),
+            )
+            .env("COUNT", d.join("count"))
+            .env("THEIRS", "# theirs")
+            .env("CARGO_NET_OFFLINE", "true")
+            .output()
+            .unwrap();
+        assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+        assert!(
+            stderr(&o).contains("Cargo.toml changed after hyve wrote it, so hyve left it as it is")
+                && !stderr(&o).contains("as it was"),
+            "{}",
+            stderr(&o)
+        );
+        let now = std::fs::read_to_string(d.join("Cargo.toml")).unwrap();
+        assert!(
+            now.ends_with("# theirs\n") && !now.contains("\"libs/b\""),
+            "{now}"
+        );
+        assert!(d.join("libs/b/Cargo.toml").exists());
+        // With a pattern in members, a refusal is still Cargo's alone: no
+        // steps by hand for a folder the pattern takes in.
+        let patterned = "[workspace]\nresolver = \"3\"\nmembers = [\n    \"crates/*\",\n    \"libs/a\",\n    \"libs/b\",\n]\n";
+        std::fs::write(d.join("Cargo.toml"), patterned).unwrap();
+        std::fs::create_dir_all(d.join("crates/c/src")).unwrap();
+        std::fs::write(d.join("crates/c/Cargo.toml"), a.replace("\"a\"", "\"c\"")).unwrap();
+        std::fs::write(d.join("crates/c/src/lib.rs"), "").unwrap();
+        std::fs::remove_file(d.join("count")).unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_hyve"))
+            .args(["remove", "b", "--yes", "--force"])
+            .current_dir(&d)
+            .env("CARGO", &wrapper)
+            .env(
+                "REAL_CARGO",
+                std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()),
+            )
+            .env("COUNT", d.join("count"))
+            .env("CARGO_NET_OFFLINE", "true")
+            .output()
+            .unwrap();
+        assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+        assert!(
+            stderr(&o).contains("refused for the test")
+                && stderr(&o).contains("help: nothing was removed; Cargo.toml is as it was\n")
+                && !stderr(&o).contains("by hand"),
+            "{}",
+            stderr(&o)
+        );
+        assert_eq!(
+            std::fs::read_to_string(d.join("Cargo.toml")).unwrap(),
+            patterned
+        );
+        assert!(d.join("libs/b/Cargo.toml").exists());
+    }
+}
+
+/// A virtual workspace written by hand: the root's text, and a library
+/// package in each folder, named after the folder.
+fn workspace(root: &str, folders: &[&str]) -> PathBuf {
+    let mut files = vec![("Cargo.toml".to_owned(), root.to_owned())];
+    for folder in folders {
+        let name = folder.rsplit('/').next().unwrap();
+        files.push((
+            format!("{folder}/Cargo.toml"),
+            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"),
+        ));
+        files.push((format!("{folder}/src/lib.rs"), String::new()));
+    }
+    let d = temp(
+        &files
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect::<Vec<_>>(),
+    );
+    assert!(cargo_metadata(&d).status.success(), "Cargo reads {root}");
+    d
+}
+
+/// The dependencies of the workspace in forms hyve reads but does not edit:
+/// it says where, and writes nothing.
+#[test]
+fn dependencies_hyve_does_not_edit_are_named() {
+    let read = |d: &Path| std::fs::read_to_string(d.join("Cargo.toml")).unwrap();
+    for (entry, place) in [
+        (
+            "[workspace.dependencies]\nb.path = \"libs/b\"\n",
+            "(line 6: `b.path = \"libs/b\"`)",
+        ),
+        (
+            "[workspace.dependencies.b]\npath = \"libs/b\"\n",
+            "(line 5: the table [workspace.dependencies.b])",
+        ),
+    ] {
+        let root =
+            format!("[workspace]\nresolver = \"3\"\nmembers = [\"libs/a\", \"libs/b\"]\n\n{entry}");
+        let d = workspace(&root, &["libs/a", "libs/b"]);
+        let o = hyve(&d, &["remove", "b", "--yes", "--force"]);
+        assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+        assert!(
+            stderr(&o).contains(place) && stderr(&o).contains("nothing was removed"),
+            "{}",
+            stderr(&o)
+        );
+        assert_eq!(read(&d), root);
+        assert!(d.join("libs/b/src/lib.rs").exists());
+    }
+    // A table hyve cannot read is said to be one, with no entry to delete.
+    let root = "[workspace]\nresolver = \"3\"\nmembers = [\"libs/a\", \"libs/b\"]\n\n[workspace.dependencies]\nx = { version = \"\"\"1\"\"\" }\n";
+    let d = workspace(root, &["libs/a", "libs/b"]);
+    let o = hyve(&d, &["remove", "b", "--yes", "--force"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("uses syntax hyve does not read (line 6: multi-line strings)")
+            && !stderr(&o).contains("delete the entry"),
+        "{}",
+        stderr(&o)
+    );
+    assert_eq!(read(&d), root);
+    // A name a table of its own has is taken: said before Cargo is asked.
+    let root = "[workspace]\nresolver = \"3\"\nmembers = [\"libs/a\"]\n\n[workspace.dependencies.common]\nversion = \"1\"\n";
+    let d = workspace(root, &["libs/a"]);
+    let o = hyve(&d, &["add", "lib", "common"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("`common` names a crate the workspace uses already"),
+        "{}",
+        stderr(&o)
+    );
+    assert_eq!(read(&d), root);
+    // Another name has no [workspace.dependencies] to go in, and a second
+    // definition of the table is never made.
+    let o = hyve(&d, &["add", "lib", "util"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains(
+            "(line 5: [workspace.dependencies.common] without a [workspace.dependencies] header)"
+        ),
+        "{}",
+        stderr(&o)
+    );
+    assert_eq!(read(&d), root);
+    // Dependencies written as dotted keys under [workspace]: a library's
+    // line has no table to go in, and a second one is never made.
+    let root =
+        "[workspace]\nresolver = \"3\"\nmembers = [\"libs/a\"]\ndependencies.serde = \"1\"\n";
+    let d = workspace(root, &["libs/a"]);
+    let o = hyve(&d, &["add", "lib", "common"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o)
+            .contains("(line 4: dotted keys under [workspace]: `dependencies.serde = \"1\"`)"),
+        "{}",
+        stderr(&o)
+    );
+    assert_eq!(read(&d), root);
+    // An inline table there is named so.
+    let root =
+        "[workspace]\nresolver = \"3\"\nmembers = [\"libs/a\"]\ndependencies = { serde = \"1\" }\n";
+    let d = workspace(root, &["libs/a"]);
+    let o = hyve(&d, &["add", "lib", "common"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains(
+            "(line 4: an inline table under [workspace]: `dependencies = { serde = \"1\" }`)"
+        ),
+        "{}",
+        stderr(&o)
+    );
+    assert_eq!(read(&d), root);
+    assert!(!d.join("crates").exists());
+}
+
+/// Roots written other ways than hyve's template: `default-members`, a byte
+/// order mark, patterns in members, a link.
+#[test]
+fn add_and_remove_in_roots_written_by_hand() {
+    let read = |d: &Path| std::fs::read_to_string(d.join("Cargo.toml")).unwrap();
+    // The only default member goes, and so does the key: an empty list
+    // would build nothing.
+    let d = workspace(
+        "[workspace]\nresolver = \"3\"\nmembers = [\"libs/a\", \"libs/b\"]\ndefault-members = [\"libs/b\"]\n",
+        &["libs/a", "libs/b"],
+    );
+    let o = hyve(&d, &["remove", "b", "--yes", "--force"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(
+        read(&d),
+        "[workspace]\nresolver = \"3\"\nmembers = [\"libs/a\"]\n"
+    );
+
+    // A byte order mark before the header stays where it is.
+    let d = workspace(
+        "\u{feff}[workspace]\nresolver = \"3\"\nmembers = [\"libs/a\"]\n",
+        &["libs/a"],
+    );
+    let o = hyve(&d, &["add", "lib", "common"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        read(&d).starts_with(
+            "\u{feff}[workspace]\nresolver = \"3\"\nmembers = [\"crates/common\", \"libs/a\"]\n"
+        ),
+        "{:?}",
+        read(&d)
+    );
+    assert!(cargo_metadata(&d).status.success());
+
+    // A pattern in members takes the new folder in: no line of its own.
+    let root = "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\", \"libs/a\"]\n";
+    let d = workspace(root, &["libs/a", "crates/x"]);
+    let o = hyve(&d, &["add", "lib", "common"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        stdout(&o).contains("\"crates/*\" in [workspace] members takes it in"),
+        "{}",
+        stdout(&o)
+    );
+    assert!(
+        read(&d).starts_with(root) && read(&d).contains("common = { path = \"crates/common\" }"),
+        "{}",
+        read(&d)
+    );
+    assert!(stdout(&cargo_metadata(&d)).contains("\"name\":\"common\""));
+    // Only the pattern takes it in: refused before anything is written,
+    // with what to do by hand, the pattern and its dependency line included.
+    let written = read(&d);
+    let o = hyve(&d, &["remove", "common", "--yes", "--force"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("crates/common is a member through a pattern in [workspace] members")
+            && stderr(&o).contains(
+                "by hand, take `common` out of [workspace.dependencies], then delete the folder (and the pattern, if it then matches nothing) or put it in [workspace] exclude"
+            ),
+        "{}",
+        stderr(&o)
+    );
+    assert_eq!(read(&d), written);
+    // A member with no dependency line: only the folder and the pattern.
+    let o = hyve(&d, &["remove", "x", "--yes", "--force"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains(
+            "hyve edits listed paths only: delete the folder by hand (and the pattern, if it then matches nothing), or put it in [workspace] exclude"
+        ),
+        "{}",
+        stderr(&o)
+    );
+    assert_eq!(read(&d), written);
+    // One another member uses: that is said first, and nothing tells it to
+    // take out a line the other member needs.
+    let user = d.join("libs/a/Cargo.toml");
+    let plain = std::fs::read_to_string(&user).unwrap();
+    std::fs::write(
+        &user,
+        format!("{plain}\n[dependencies]\ncommon.workspace = true\n"),
+    )
+    .unwrap();
+    let o = hyve(&d, &["remove", "common", "--yes", "--force"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("common is used by a (path dependencies in libs/a/Cargo.toml)")
+            && !stderr(&o).contains("take `common`"),
+        "{}",
+        stderr(&o)
+    );
+    assert_eq!(read(&d), written);
+    std::fs::write(&user, plain).unwrap();
+    // A line beside the pattern: removing the line leaves the pattern, so
+    // the folder goes only by hand, or into `exclude`.
+    let listed_too = read(&d).replace("\"libs/a\"]", "\"crates/common\", \"libs/a\"]");
+    std::fs::write(d.join("Cargo.toml"), &listed_too).unwrap();
+    let o = hyve(&d, &["remove", "common", "--yes", "--force"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("crates/common would still be a member through a pattern")
+            && stderr(&o).contains(
+                "Cargo.toml is as it was; by hand, take \"crates/common\" out of [workspace] members, `common` out of [workspace.dependencies], and delete the folder"
+            ),
+        "{}",
+        stderr(&o)
+    );
+    assert_eq!(read(&d), listed_too);
+    // Done by hand as the help says, the workspace still reads.
+    let line = "common = { path = \"crates/common\" }\n";
+    assert!(listed_too.contains(line), "{listed_too}");
+    let by_hand = workspace(&listed_too, &["libs/a", "crates/x", "crates/common"]);
+    std::fs::write(
+        by_hand.join("Cargo.toml"),
+        listed_too
+            .replace("\"crates/common\", ", "")
+            .replace(line, ""),
+    )
+    .unwrap();
+    std::fs::remove_dir_all(by_hand.join("crates/common")).unwrap();
+    let o = cargo_metadata(&by_hand);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let o = hyve(&d, &["remove", "common", "--yes", "--keep-files"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        read(&d).contains("exclude = [\n    \"crates/common\",\n]"),
+        "{}",
+        read(&d)
+    );
+    assert!(!stdout(&cargo_metadata(&d)).contains("\"name\":\"common\""));
+    assert!(d.join("crates/common/src/lib.rs").exists());
+
+    // Two kept folders: how they build again, said of both.
+    let d = workspace(
+        "[workspace]\nresolver = \"3\"\nmembers = [\"libs/a\", \"libs/b\", \"libs/c\"]\n",
+        &["libs/a", "libs/b", "libs/c"],
+    );
+    let o = hyve(&d, &["remove", "b", "c", "--yes", "--keep-files"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        stdout(&o).contains(
+            "libs/b and libs/c kept and put in [workspace] exclude (they build once back in members)"
+        ),
+        "{}",
+        stdout(&o)
+    );
+
+    // A root that is a link to the file: hyve would replace the link, so it
+    // says so and writes nothing.
+    #[cfg(unix)]
+    {
+        let d = workspace(
+            "[workspace]\nresolver = \"3\"\nmembers = [\"libs/a\", \"libs/b\"]\n",
+            &["libs/a", "libs/b"],
+        );
+        std::fs::create_dir(d.join("config")).unwrap();
+        std::fs::rename(d.join("Cargo.toml"), d.join("config/workspace.toml")).unwrap();
+        std::os::unix::fs::symlink("config/workspace.toml", d.join("Cargo.toml")).unwrap();
+        for args in [
+            &["add", "lib", "common"][..],
+            &["remove", "b", "--yes", "--keep-files"],
+        ] {
+            let o = hyve(&d, args);
+            assert_eq!(o.status.code(), Some(1), "{args:?}: {}", stderr(&o));
+            assert!(
+                stderr(&o).contains("Cargo.toml is a link to config/workspace.toml"),
+                "{}",
+                stderr(&o)
+            );
+            assert!(
+                std::fs::symlink_metadata(d.join("Cargo.toml"))
+                    .unwrap()
+                    .file_type()
+                    .is_symlink()
+            );
+        }
+        assert!(!d.join("crates").exists());
+        assert!(listed(&read(&d)).is_empty() && read(&d).contains("\"libs/b\""));
+    }
+}
+
+/// When Cargo refuses the workspace, hyve says which line to change: a
+/// listed folder that is gone, a member's manifest it cannot read.
+#[test]
+fn a_workspace_cargo_refuses_is_explained() {
+    let d = workspace(
+        "[workspace]\nresolver = \"3\"\nmembers = [\"libs/a\", \"libs/b\"]\n",
+        &["libs/a", "libs/b"],
+    );
+    std::fs::remove_dir_all(d.join("libs/b")).unwrap();
+    for args in [&["remove", "b", "--yes"][..], &["add", "lib", "x"]] {
+        let o = hyve(&d, args);
+        assert_eq!(o.status.code(), Some(1), "{args:?}: {}", stderr(&o));
+        let err = stderr(&o);
+        assert!(
+            err.contains("libs/b is in [workspace] members but has no Cargo.toml")
+                && err.contains("take \"libs/b\" out of [workspace] members in Cargo.toml")
+                && !err.contains("--template monorepo"),
+            "{args:?}: {err}"
+        );
+    }
+    std::fs::write(
+        d.join("Cargo.toml"),
+        "[workspace]\nresolver = \"3\"\nmembers = [\"libs/a\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("libs/a/Cargo.toml"),
+        "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\ngarbage here\n",
+    )
+    .unwrap();
+    let o = hyve(&d, &["add", "lib", "x"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("in libs/a/Cargo.toml: `garbage here`") && !stderr(&o).contains("^"),
+        "{}",
+        stderr(&o)
+    );
+}
+
+/// An API server added to a workspace without a hyve.toml gets one with
+/// its database settings, which orbic's tools need; one that is there is
+/// never written.
+#[test]
+fn an_api_server_gets_the_settings_it_needs() {
+    let d = workspace(
+        "[workspace]\nresolver = \"3\"\nmembers = [\"libs/a\"]\n",
+        &["libs/a"],
+    );
+    let o = hyve(&d, &["add", "api", "billing", "--port", "13005"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        stdout(&o).contains("hyve.toml written with [orbic] dialect = \"sqlite\""),
+        "{}",
+        stdout(&o)
+    );
+    let settings = std::fs::read_to_string(d.join("hyve.toml")).unwrap();
+    assert!(settings.contains("[orbic]\n") && settings.contains("dialect = \"sqlite\""));
+    std::fs::write(d.join("hyve.toml"), "# mine\n").unwrap();
+    let o = hyve(&d, &["add", "api", "other", "--port", "13006"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(!stdout(&o).contains("hyve.toml"), "{}", stdout(&o));
+    assert_eq!(
+        std::fs::read_to_string(d.join("hyve.toml")).unwrap(),
+        "# mine\n"
+    );
+}
+
+/// What git does not have is named as it is, whatever the letters, and
+/// every folder is tried before a failed delete is reported.
+#[test]
+fn remove_names_files_as_they_are_and_tries_every_folder() {
+    let d = temp(&[]);
+    let ws = d.join("작업").join("ws");
+    let root = "[workspace]\nresolver = \"3\"\nmembers = [\"libs/a\", \"libs/b\", \"libs/c\"]\n";
+    std::fs::create_dir_all(&ws).unwrap();
+    std::fs::write(ws.join("Cargo.toml"), root).unwrap();
+    for name in ["a", "b", "c"] {
+        let dir = ws.join("libs").join(name);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"),
+        )
+        .unwrap();
+        std::fs::write(dir.join("src/lib.rs"), "").unwrap();
+    }
+    git(&d, &["init", "-q"]);
+    git(&d, &["add", "-A"]);
+    git(&d, &["commit", "-q", "-m", "ws"]);
+    std::fs::write(ws.join("libs/b/src/한글 é.rs"), "").unwrap();
+    let o = hyve(&ws, &["remove", "b", "--yes"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("libs/b has work git does not have: src/한글 é.rs (new)"),
+        "{}",
+        stderr(&o)
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let locked = ws.join("libs/b/locked");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::write(locked.join("f"), "").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let o = hyve(&ws, &["remove", "b", "c", "--yes", "--force"]);
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+        assert!(
+            stderr(&o).contains("libs/b is out of [workspace] members, but deleting it failed")
+                && stderr(&o).contains("delete it by hand: libs/b"),
+            "{}",
+            stderr(&o)
+        );
+        assert!(!ws.join("libs/c").exists(), "the folder after it went too");
+    }
+}
+
 #[test]
 fn commands_outside_a_workspace_fail() {
     let d = temp(&[]);
@@ -487,6 +1992,7 @@ fn lint_compares_a_fresh_export_against_the_released_api() {
 
 /// A workspace whose member depends on `orbic` (and `serge`) at the given
 /// versions, through local stand-ins.
+#[cfg(unix)]
 fn framework_workspace(orbic: &str, serge: Option<&str>) -> PathBuf {
     let serge_dep = serge.map_or(String::new(), |_| "serge = { path = \"serge\" }\n".into());
     let mut files = vec![
@@ -625,10 +2131,7 @@ fn stage_failures_and_version_mismatches_fail() {
         e.contains("`hyve-orbic` is orbic 0.0.9, but this workspace uses orbic 0.1.0"),
         "{e}"
     );
-    assert!(
-        e.contains("cargo install orbic-cli --version =0.1.0"),
-        "{e}"
-    );
+    assert!(e.contains("cargo install orbic-cli --version 0.1.0"), "{e}");
 
     let empty = d.join("empty-bin");
     std::fs::create_dir_all(&empty).unwrap();
@@ -853,12 +2356,15 @@ fn dev_installs_the_framework_tools_it_lacks() {
     let e = stderr(&run.output);
     assert!(run.output.status.success(), "{e}");
     let tools = run.tools.display().to_string();
+    // The two installs run side by side, so they may start in either order.
+    let mut installs: Vec<&str> = run.installs.lines().collect();
+    installs.sort_unstable();
     assert_eq!(
-        run.installs,
-        format!(
-            "install orbic-cli --version =0.1.0 --locked --root {tools}/orbic-cli-0.1.0\n\
-             install serge-cli --version =0.2.0 --locked --root {tools}/serge-cli-0.2.0\n"
-        )
+        installs,
+        [
+            format!("install orbic-cli --version =0.1.0 --locked --root {tools}/orbic-cli-0.1.0"),
+            format!("install serge-cli --version =0.2.0 --locked --root {tools}/serge-cli-0.2.0"),
+        ]
     );
     for line in [
         format!("hyve: installing orbic-cli 0.1.0 into {tools}/orbic-cli-0.1.0"),
@@ -918,7 +2424,7 @@ fn nothing_is_installed_without_leave() {
         assert_eq!(run.output.status.code(), Some(1), "{args:?}: {e}");
         assert!(e.contains("`hyve-orbic` could not be run"), "{args:?}: {e}");
         assert!(
-            e.contains("cargo install orbic-cli --version =0.1.0"),
+            e.contains("cargo install orbic-cli --version 0.1.0"),
             "{args:?}: {e}"
         );
         assert_eq!(run.installs, "", "{args:?}");
@@ -1017,4 +2523,459 @@ fn an_install_that_does_not_give_the_tool_fails() {
         "{e}"
     );
     assert_eq!(run.stages, "");
+}
+
+/// A port nothing listens on now (the system picked it).
+#[cfg(unix)]
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .and_then(|l| l.local_addr())
+        .map(|a| a.port())
+        .unwrap()
+}
+
+/// A workspace of apps under `apps/`, each `(name, framework, metadata)`,
+/// with local stand-ins for orbic 0.1.0 and serge 0.2.0, and `root_files`
+/// beside the root manifest.
+#[cfg(unix)]
+fn apps_workspace(apps: &[(&str, &str, &str)], root_files: &[(&str, &str)]) -> PathBuf {
+    let members: Vec<String> = apps
+        .iter()
+        .map(|(name, ..)| format!("\"apps/{name}\""))
+        .collect();
+    let mut files = vec![
+        (
+            "Cargo.toml".to_owned(),
+            format!(
+                "[workspace]\nresolver = \"3\"\nmembers = [{}]\n",
+                members.join(", ")
+            ),
+        ),
+        (
+            "orbic/Cargo.toml".to_owned(),
+            "[package]\nname = \"orbic\"\nversion = \"0.1.0\"\nedition = \"2024\"\n".to_owned(),
+        ),
+        ("orbic/src/lib.rs".to_owned(), String::new()),
+        (
+            "serge/Cargo.toml".to_owned(),
+            "[package]\nname = \"serge\"\nversion = \"0.2.0\"\nedition = \"2024\"\n".to_owned(),
+        ),
+        ("serge/src/lib.rs".to_owned(), String::new()),
+    ];
+    for (name, framework, metadata) in apps {
+        files.push((
+            format!("apps/{name}/Cargo.toml"),
+            format!(
+                "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n{framework} = {{ path = \"../../{framework}\" }}\n\n{metadata}\n"
+            ),
+        ));
+        files.push((format!("apps/{name}/src/lib.rs"), String::new()));
+    }
+    for (path, text) in root_files {
+        files.push(((*path).to_owned(), (*text).to_owned()));
+    }
+    temp(
+        &files
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect::<Vec<_>>(),
+    )
+}
+
+/// A stand-in `hyve-<framework>` that lists `stages` and whose `dev`
+/// logs its arguments and the addresses it was given, then runs `then`.
+#[cfg(unix)]
+fn addressed_tool(bin: &Path, framework: &str, version: &str, stages: &[&str], then: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let path = bin.join(format!("hyve-{framework}"));
+    let script = format!(
+        "#!/bin/sh\n\
+         if [ \"$1\" = stages ]; then printf '%s\\n' {version} {stages}; exit 0; fi\n\
+         echo \"{framework} $* | API_ADDR=${{API_ADDR-}} BILLING_ADDR=${{BILLING_ADDR-}} APP_ADDR=${{APP_ADDR-unset}} SERGE_API_URL=${{SERGE_API_URL-unset}}\" >> \"$HYVE_FAKE_LOG\"\n\
+         {then}\n",
+        stages = stages.join(" ")
+    );
+    std::fs::create_dir_all(bin).unwrap();
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// `hyve` with the stand-ins of `bin` first on `PATH` and no `APP_ADDR`
+/// from this environment.
+#[cfg(unix)]
+fn hyve_dev(dir: &Path, bin: &Path, args: &[&str]) -> (Output, String) {
+    let log = dir.join("stages.log");
+    let _ = std::fs::remove_file(&log);
+    let o = Command::new(env!("CARGO_BIN_EXE_hyve"))
+        .args(args)
+        .current_dir(dir)
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                bin.display(),
+                std::env::var("PATH").unwrap_or_default()
+            ),
+        )
+        .env("HYVE_FAKE_LOG", &log)
+        .env("CARGO_TARGET_DIR", dir.join("target"))
+        .env("CARGO_NET_OFFLINE", "true")
+        .env_remove("APP_ADDR")
+        .output()
+        .unwrap();
+    let mut log: Vec<String> = std::fs::read_to_string(&log)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    // The stages start together; their lines come in any order.
+    log.sort();
+    (o, log.join("\n"))
+}
+
+/// Each UI app gets its own `hyve-serge dev -p <app> --port <port>`; one
+/// `hyve-orbic dev` gets every server's address (docs/01 §2, `hyve dev`).
+#[cfg(unix)]
+#[test]
+fn dev_runs_one_serge_per_ui_app() {
+    let (web, admin, api, billing) = (free_port(), free_port(), free_port(), free_port());
+    let d = apps_workspace(
+        &[
+            (
+                "web",
+                "serge",
+                &format!(
+                    "[package.metadata.serge]\nweb = true\ndesktop = false\n[package.metadata.hyve]\ndev-port = {web}"
+                ),
+            ),
+            (
+                "admin",
+                "serge",
+                &format!(
+                    "[package.metadata.serge]\nweb = true\ndesktop = false\n[package.metadata.hyve]\ndev-port = {admin}\napi-server = \"billing\""
+                ),
+            ),
+            (
+                "api",
+                "orbic",
+                &format!(
+                    "[package.metadata.orbic.server]\nbin = \"api\"\n[package.metadata.hyve]\nserver-port = {api}"
+                ),
+            ),
+            (
+                "billing",
+                "orbic",
+                &format!(
+                    "[package.metadata.orbic.server]\nbin = \"billing\"\n[package.metadata.hyve]\nserver-port = {billing}"
+                ),
+            ),
+        ],
+        &[],
+    );
+    let bin = d.join("bin");
+    addressed_tool(&bin, "orbic", "0.1.0", &["codegen", "dev"], "sleep 0.5");
+    addressed_tool(&bin, "serge", "0.2.0", &["build", "dev"], "sleep 0.5");
+    let (o, log) = hyve_dev(&d, &bin, &["dev", "--no-install"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(
+        log,
+        [
+            format!("orbic dev | API_ADDR=127.0.0.1:{api} BILLING_ADDR=127.0.0.1:{billing} APP_ADDR=unset SERGE_API_URL=unset"),
+            format!("serge dev --web -p admin --port {admin} --api-proxy http://127.0.0.1:{billing}/v1 | API_ADDR= BILLING_ADDR= APP_ADDR=unset SERGE_API_URL=unset"),
+            format!("serge dev --web -p web --port {web} | API_ADDR= BILLING_ADDR= APP_ADDR=unset SERGE_API_URL=unset"),
+        ]
+        .join("\n")
+    );
+    // Only those named, and every server.
+    let (o, log) = hyve_dev(&d, &bin, &["dev", "web", "--no-install"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        log.starts_with("orbic dev |") && log.contains("-p web") && !log.contains("-p admin"),
+        "{log}"
+    );
+}
+
+/// A page gets `--web` unless the app has a window too; `--native` starts
+/// windows only, and says which app it left out.
+#[cfg(unix)]
+#[test]
+fn dev_passes_web_unless_desktop() {
+    let (both, page) = (free_port(), free_port());
+    let d = apps_workspace(
+        &[
+            (
+                "both",
+                "serge",
+                &format!(
+                    "[package.metadata.serge]\nweb = true\ndesktop = true\n[package.metadata.hyve]\ndev-port = {both}"
+                ),
+            ),
+            (
+                "page",
+                "serge",
+                &format!(
+                    "[package.metadata.serge]\nweb = true\ndesktop = false\n[package.metadata.hyve]\ndev-port = {page}"
+                ),
+            ),
+        ],
+        &[(
+            "hyve.toml",
+            "[serge]\napi_proxy = \"http://127.0.0.1:4999/api\"\n",
+        )],
+    );
+    let bin = d.join("bin");
+    addressed_tool(&bin, "serge", "0.2.0", &["build", "dev"], "sleep 0.3");
+    let (o, log) = hyve_dev(&d, &bin, &["dev", "--no-install"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(
+        log,
+        [
+            format!("serge dev --web -p page --port {page} | API_ADDR= BILLING_ADDR= APP_ADDR=unset SERGE_API_URL=unset"),
+            format!("serge dev -p both --port {both} | API_ADDR= BILLING_ADDR= APP_ADDR=unset SERGE_API_URL=http://127.0.0.1:4999/api"),
+        ]
+        .join("\n")
+    );
+    let (o, log) = hyve_dev(&d, &bin, &["dev", "--native", "--no-install"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        log.starts_with("serge dev --native -p both |") && !log.contains("-p page"),
+        "{log}"
+    );
+    assert!(
+        stderr(&o).contains("hyve: page has no window; it is not started"),
+        "{}",
+        stderr(&o)
+    );
+    let o = hyve_dev(&d, &bin, &["dev", "--web", "--native"]).0;
+    assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
+}
+
+/// A desktop-only app runs with `--native -p`, although serge 0.1.2 lists
+/// no `dev` stage for it; an app from before the `desktop` key is told how
+/// to open its window.
+#[cfg(unix)]
+#[test]
+fn dev_runs_a_desktop_only_app_natively() {
+    let old = free_port();
+    let d = apps_workspace(
+        &[(
+            "desk",
+            "serge",
+            "[package.metadata.serge]\nweb = false\ndesktop = true",
+        )],
+        &[],
+    );
+    let bin = d.join("bin");
+    addressed_tool(&bin, "serge", "0.2.0", &["build", "widgets"], "sleep 0.3");
+    let (o, log) = hyve_dev(&d, &bin, &["dev", "--no-install"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(log.starts_with("serge dev --native -p desk |"), "{log}");
+    // The tool is still checked: another version is not run.
+    addressed_tool(&bin, "serge", "0.1.9", &["build", "widgets"], "sleep 0.3");
+    let (o, log) = hyve_dev(&d, &bin, &["dev", "--no-install"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("`hyve-serge` is serge 0.1.9, but this workspace uses serge 0.2.0"),
+        "{}",
+        stderr(&o)
+    );
+    assert!(log.is_empty(), "{log}");
+
+    let d = apps_workspace(
+        &[(
+            "old",
+            "serge",
+            &format!(
+                "[package.metadata.serge]\nweb = true\n[package.metadata.hyve]\ndev-port = {old}"
+            ),
+        )],
+        &[("apps/old/src/main.rs", "fn main() {}\n")],
+    );
+    addressed_tool(&bin, "serge", "0.2.0", &["build", "dev"], "sleep 0.3");
+    let (o, log) = hyve_dev(&d, &bin, &["dev", "--no-install"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        log.starts_with(&format!("serge dev --web -p old --port {old} |")),
+        "{log}"
+    );
+    assert!(
+        stderr(&o).contains("write `desktop = true`"),
+        "{}",
+        stderr(&o)
+    );
+}
+
+/// A server port that is taken moves, and the page's proxy follows it.
+#[cfg(unix)]
+#[test]
+fn dev_moves_a_taken_server_port() {
+    let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = held.local_addr().unwrap().port();
+    let page = free_port();
+    let d = apps_workspace(
+        &[
+            (
+                "web",
+                "serge",
+                &format!(
+                    "[package.metadata.serge]\nweb = true\ndesktop = false\n[package.metadata.hyve]\ndev-port = {page}"
+                ),
+            ),
+            (
+                "api",
+                "orbic",
+                &format!(
+                    "[package.metadata.orbic.server]\nbin = \"api\"\n[package.metadata.hyve]\nserver-port = {port}"
+                ),
+            ),
+        ],
+        &[(
+            "hyve.toml",
+            &format!("[serge]\napi_proxy = \"http://127.0.0.1:{port}/v1\"\n"),
+        )],
+    );
+    let bin = d.join("bin");
+    addressed_tool(&bin, "orbic", "0.1.0", &["codegen", "dev"], "sleep 0.3");
+    addressed_tool(&bin, "serge", "0.2.0", &["build", "dev"], "sleep 0.3");
+    let (o, log) = hyve_dev(&d, &bin, &["dev", "--no-install"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let moved = log
+        .lines()
+        .find_map(|l| l.split("API_ADDR=127.0.0.1:").nth(1))
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|p| p.parse::<u16>().ok())
+        .unwrap_or_else(|| panic!("{log}"));
+    assert!(moved > port, "{log}");
+    assert!(
+        log.contains(&format!("APP_ADDR=127.0.0.1:{moved}")),
+        "{log}"
+    );
+    assert!(
+        log.contains(&format!("--api-proxy http://127.0.0.1:{moved}/v1")),
+        "{log}"
+    );
+    let e = stderr(&o);
+    assert!(
+        e.contains(&format!("hyve: {port} is taken (lsof -nP -iTCP:{port} -sTCP:LISTEN shows who); api moves to {moved} for this session")),
+        "{e}"
+    );
+    drop(held);
+}
+
+/// An app that is not there is a usage error that names the ones that are.
+#[cfg(unix)]
+#[test]
+fn dev_names_an_unknown_app() {
+    let d = apps_workspace(
+        &[
+            (
+                "web",
+                "serge",
+                "[package.metadata.serge]\nweb = true\ndesktop = false\n[package.metadata.hyve]\ndev-port = 18999",
+            ),
+            (
+                "api",
+                "orbic",
+                "[package.metadata.orbic.server]\nbin = \"api\"\n[package.metadata.hyve]\nserver-port = 13999",
+            ),
+        ],
+        &[],
+    );
+    let bin = d.join("bin");
+    addressed_tool(&bin, "orbic", "0.1.0", &["dev"], "");
+    addressed_tool(&bin, "serge", "0.2.0", &["dev"], "");
+    let (o, log) = hyve_dev(&d, &bin, &["dev", "wbe"]);
+    assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("no UI app named `wbe`") && stderr(&o).contains("did you mean `web`?"),
+        "{}",
+        stderr(&o)
+    );
+    assert!(log.is_empty(), "{log}");
+    let (o, _) = hyve_dev(&d, &bin, &["dev", "api"]);
+    assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
+    assert!(stderr(&o).contains("servers always run"), "{}", stderr(&o));
+    // An option is checked before the workspace is looked for.
+    let o = hyve(&temp(&[]), &["dev", "--desktop"]);
+    assert_eq!(o.status.code(), Some(2));
+}
+
+/// SIGTERM (what CI sends) stops every stage through its lifeline, writes
+/// the timings, and ends as the shell reports a signal: 128 + 15.
+#[cfg(unix)]
+#[test]
+fn dev_stops_gracefully_on_sigterm() {
+    use std::time::{Duration, Instant};
+    let (page, api) = (free_port(), free_port());
+    let d = apps_workspace(
+        &[
+            (
+                "web",
+                "serge",
+                &format!(
+                    "[package.metadata.serge]\nweb = true\ndesktop = false\n[package.metadata.hyve]\ndev-port = {page}"
+                ),
+            ),
+            (
+                "api",
+                "orbic",
+                &format!(
+                    "[package.metadata.orbic.server]\nbin = \"api\"\n[package.metadata.hyve]\nserver-port = {api}"
+                ),
+            ),
+        ],
+        &[],
+    );
+    let bin = d.join("bin");
+    let until_eof = "cat > /dev/null\necho \"$0 stopped\" >> \"$HYVE_FAKE_LOG\"";
+    addressed_tool(&bin, "orbic", "0.1.0", &["dev"], until_eof);
+    addressed_tool(&bin, "serge", "0.2.0", &["dev"], until_eof);
+    let log = d.join("stages.log");
+    let child = Command::new(env!("CARGO_BIN_EXE_hyve"))
+        .args(["dev", "--no-install", "--timings"])
+        .current_dir(&d)
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                bin.display(),
+                std::env::var("PATH").unwrap_or_default()
+            ),
+        )
+        .env("HYVE_FAKE_LOG", &log)
+        .env("CARGO_TARGET_DIR", d.join("target"))
+        .env("CARGO_NET_OFFLINE", "true")
+        .env_remove("APP_ADDR")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    while std::fs::read_to_string(&log)
+        .unwrap_or_default()
+        .lines()
+        .count()
+        < 2
+    {
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "the stages did not start"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let killed = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let o = child.wait_with_output().unwrap();
+    assert_eq!(o.status.code(), Some(143), "{}", stderr(&o));
+    assert!(stderr(&o).contains("hyve: stopped after"), "{}", stderr(&o));
+    let said = std::fs::read_to_string(&log).unwrap();
+    assert!(
+        said.contains("hyve-orbic stopped") && said.contains("hyve-serge stopped"),
+        "each stage saw its lifeline close: {said}"
+    );
+    let timings = std::fs::read_to_string(d.join("target/hyve/dev-timings.json")).unwrap();
+    assert!(timings.contains("\"ready_ms\": null"), "{timings}");
 }

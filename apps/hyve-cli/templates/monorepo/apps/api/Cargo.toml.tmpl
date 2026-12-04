@@ -1,0 +1,38 @@
+[package]
+name = "api"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+## The backend: orbic's server side and the bodies of shared's #[server]
+## functions. `hyve dev`, `hyve test` and `hyve build` turn it on; nothing that
+## builds the UI does, so a plain `cargo build --workspace` keeps server code
+## out of apps/web.
+server = ["shared/server", "orbic/server", "dep:tokio"]
+cache-redis = ["server", "orbic/cache-redis"]
+
+[[bin]]
+name = "api"
+path = "src/main.rs"
+required-features = ["server"]
+
+[dependencies]
+hyve.workspace = true
+orbic.workspace = true
+shared.workspace = true
+tokio = { workspace = true, optional = true }
+
+[dev-dependencies]
+hyve = { workspace = true, features = ["test"] }
+
+# `hyve dev` builds and runs this server with the workspace's local database,
+# and restarts it when a source changes.
+[package.metadata.orbic.server]
+bin = "api"
+features = ["server"]
+cache_features = ["cache-redis"]
+
+# Where `hyve dev` serves it: it passes 127.0.0.1:<server-port> as API_ADDR.
+[package.metadata.hyve]
+server-port = 3000
