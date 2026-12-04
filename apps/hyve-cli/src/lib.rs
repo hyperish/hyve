@@ -334,6 +334,7 @@ fn build(args: &[String]) -> Result<(), Fail> {
         cmd.arg("--release");
     }
     run_cargo(cmd)?;
+    ws.build_servers(roots.as_deref(), o.debug)?;
     if !o.formats.is_empty() {
         let mut packager = ws.cargo("packager");
         let tool = ws.cargo("packager").arg("--version").output();

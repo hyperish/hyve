@@ -1947,6 +1947,84 @@ legacy = { package = "notes-app", path = "../legacy" }
     }
 }
 
+/// `docs/01-dx-and-dsl.md` §2: `hyve build` builds the orbic server
+/// binary. A declared server that requires its features is built with them,
+/// and the package's own app is built without them.
+#[test]
+fn build_builds_declared_servers_with_their_features() {
+    let server = |bin: &str| {
+        format!(
+            r#"
+[package]
+name = "notes-app"
+version = "0.1.0"
+edition = "2024"
+[features]
+server = []
+[[bin]]
+name = "notes-app-server"
+path = "src/bin/server.rs"
+required-features = ["server"]
+[package.metadata.orbic.server]
+bin = "{bin}"
+features = ["server"]
+"#
+        )
+    };
+    let manifest = server("notes-app-server");
+    let d = temp(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"notes-app\", \"ui\"]\nresolver = \"3\"\n",
+        ),
+        ("notes-app/Cargo.toml", &manifest),
+        ("notes-app/src/lib.rs", ""),
+        (
+            "notes-app/src/main.rs",
+            "#[cfg(feature = \"server\")] compile_error!(\"the app was built with the server feature\");\nfn main() {}",
+        ),
+        (
+            "notes-app/src/bin/server.rs",
+            "#[cfg(not(feature = \"server\"))] compile_error!(\"no server feature\");\nfn main() {}",
+        ),
+        (
+            "ui/Cargo.toml",
+            "[package]\nname = \"ui\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("ui/src/lib.rs", ""),
+    ]);
+    let exe = |profile: &str, name: &str| {
+        d.join("target")
+            .join(profile)
+            .join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
+    };
+
+    // Only the selected packages' servers.
+    let o = hyve(&d, &["build", "--debug", "-p", "ui"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(!exe("debug", "notes-app-server").exists());
+
+    for (args, profile) in [
+        (&["build", "--debug"][..], "debug"),
+        (&["build"], "release"),
+    ] {
+        let o = hyve(&d, args);
+        assert!(o.status.success(), "{args:?}: {}", stderr(&o));
+        assert!(exe(profile, "notes-app-server").is_file(), "{args:?}");
+        assert!(exe(profile, "notes-app").is_file(), "{args:?}");
+    }
+
+    // A server executable the package does not have is an error.
+    std::fs::write(d.join("notes-app/Cargo.toml"), server("nope")).unwrap();
+    let o = hyve(&d, &["build", "--debug"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("`notes-app` declares the server executable `nope`"),
+        "{}",
+        stderr(&o)
+    );
+}
+
 #[test]
 fn codegen_without_frameworks_has_nothing_to_do() {
     let d = crate_dir("plain", "");

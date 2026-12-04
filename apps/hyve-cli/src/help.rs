@@ -163,7 +163,7 @@ pub(crate) const PAGES: [Page; 9] = [
                 "packages to make: app, dmg, wix, nsis, deb, appimage, apk, aab, ios-sim, ipa",
             ),
         ],
-        notes: &[],
+        notes: &["A server a package declares is built too, with the features it declares."],
     },
     Page {
         name: "lint",

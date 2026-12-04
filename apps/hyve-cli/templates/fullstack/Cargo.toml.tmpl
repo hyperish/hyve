@@ -47,7 +47,14 @@ hyve = { version = "={{hyve_lib}}", default-features = false, features = ["test"
 web = {{web}}
 desktop = {{desktop}}
 {{#web}}
+{{#bin}}
+# `hyve build` runs this executable to list the page's routes.
 export = "{{name}}"
+{{/bin}}
+{{^bin}}
+# `hyve build` ships the page at `/`. To ship more routes, add an executable
+# that runs the app and name it here: `export = "<executable>"`.
+{{/bin}}
 {{/web}}
 {{#desktop}}
 

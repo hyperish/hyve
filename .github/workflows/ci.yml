@@ -176,7 +176,9 @@ jobs:
           done
 
   # docs/01-dx-and-dsl.md §2, 없는 도구의 설치: on a machine that has Rust and
-  # nothing else, `hyve init` and then `hyve dev` bring up the page.
+  # nothing else, `hyve init` and then `hyve dev` bring up the page. Then
+  # `hyve build`, with the tools `hyve dev` installed, ships each kind of
+  # project `hyve init` makes.
   first-run:
     name: First run from nothing, hyve-serge from ${{ matrix.serge }}
     strategy:
@@ -299,6 +301,14 @@ jobs:
             echo "a server outlived hyve dev" >&2
             exit 1
           fi
+      # docs/01-dx-and-dsl.md §2, 풀스택 앱의 프로덕션 빌드: `hyve build`
+      # leaves the page bundle and the server (and the desktop app when it
+      # was chosen). The projects share one target directory.
+      - name: hyve build on each kind of project hyve init makes
+        shell: bash
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/production-target
+        run: python3 hyve/apps/hyve-cli/tests/production_build.py "$(command -v hyve)"
       - name: Show the log when the run failed
         if: failure()
         shell: bash
