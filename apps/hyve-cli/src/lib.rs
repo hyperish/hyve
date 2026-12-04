@@ -23,6 +23,7 @@ mod init;
 mod ios;
 mod lint;
 mod manifest;
+mod page_size;
 mod prebuilt;
 mod screen;
 mod templates;
@@ -317,6 +318,16 @@ fn build(args: &[String]) -> Result<(), Fail> {
         return Ok(());
     }
     let options = if o.debug { vec!["--debug"] } else { Vec::new() };
+    // A release page is built small; the server and the apps are not
+    // touched (`page_size`).
+    let env: Vec<(&str, String)> = if o.debug {
+        Vec::new()
+    } else {
+        page_size::flags(ws.root(), &|name| std::env::var(name).ok())
+            .map(|flags| (page_size::VAR, flags))
+            .into_iter()
+            .collect()
+    };
     if let Some(roots) = &roots {
         for name in roots
             .lines()
@@ -324,10 +335,10 @@ fn build(args: &[String]) -> Result<(), Fail> {
         {
             let mut args = options.clone();
             args.extend(["-p", name]);
-            ws.run_stages("build", &args)?;
+            ws.run_stages_with("build", &args, &env)?;
         }
     } else {
-        ws.run_stages("build", &options)?;
+        ws.run_stages_with("build", &options, &env)?;
     }
     let mut cmd = ws.cargo("build");
     select(&mut cmd, &o.packages);

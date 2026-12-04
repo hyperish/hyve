@@ -429,6 +429,87 @@ pub(crate) fn keys(text: &str, name: &str) -> Result<Vec<String>, Unreadable> {
     }
 }
 
+/// Every key `text` sets below the dotted table `name`, as dotted paths
+/// from it (`opt-level`, `package.notes.opt-level`), however the file writes
+/// them: under `[name]`, under headers below it (`[name.package.notes]`),
+/// as dotted keys in a table above it (`[profile]` with
+/// `release.opt-level = 1`) or before the first header. Each table is read
+/// on its own, so what hyve cannot read elsewhere in the file (`[[bin]]`,
+/// a multi-line string) does not matter; an error when one of these
+/// tables cannot be read.
+pub(crate) fn keys_under(text: &str, name: &str) -> Result<Vec<String>, Unreadable> {
+    let unquoted = |part: &str| part.trim().trim_matches('"').trim_matches('\'').to_owned();
+    let path: Vec<String> = name.split('.').map(unquoted).collect();
+    // Each part of the file: before the first header, then one per header.
+    let mut parts: Vec<(Option<Vec<String>>, Range<usize>)> = Vec::new();
+    let mut at = first_line(text);
+    let mut start = at;
+    let mut current: Option<Option<Vec<String>>> = Some(None);
+    while at < text.len() {
+        let end = next_line(text, at);
+        if let Some((found, array)) = header(&text[at..end]) {
+            if let Some(head) = current.take() {
+                parts.push((head, start..at));
+            }
+            // An array of tables holds nothing below a plain table's name.
+            current = (!array).then(|| Some(found.split('.').map(unquoted).collect()));
+            start = at;
+        }
+        at = end;
+    }
+    if let Some(head) = current {
+        parts.push((head, start..text.len()));
+    }
+    let mut keys = Vec::new();
+    for (head, range) in parts {
+        let head = head.unwrap_or_default();
+        // Where `name` is, from this part's table: below it, or the part is
+        // below `name` and adds its own path.
+        let (down, prefix): (&[String], Vec<String>) =
+            if head.len() <= path.len() && head[..] == path[..head.len()] {
+                (&path[head.len()..], Vec::new())
+            } else if head.len() > path.len() && head[..path.len()] == path[..] {
+                (&[], head[path.len()..].to_vec())
+            } else {
+                continue;
+            };
+        let slice = &text[range.clone()];
+        let root = parse_toml(slice).map_err(|d| Unreadable {
+            line: line_of(text, range.start + d.primary_span().map_or(0, |s| s.start)),
+            why: d.message().to_owned(),
+        })?;
+        let mut table = &root;
+        for key in head.iter().chain(down) {
+            match table.get(key) {
+                Some(Spanned {
+                    value: TomlValue::Table(t),
+                    ..
+                }) => table = t,
+                _ => {
+                    table = &root;
+                    break;
+                }
+            }
+        }
+        if !std::ptr::eq(table, &root) || head.is_empty() && down.is_empty() {
+            leaves(table, &prefix, &mut keys);
+        }
+    }
+    Ok(keys)
+}
+
+/// The dotted paths of the values in `table`, after `prefix`.
+fn leaves(table: &TomlTable, prefix: &[String], out: &mut Vec<String>) {
+    for (key, value) in table.entries() {
+        let mut path = prefix.to_vec();
+        path.push(key.value.clone());
+        match &value.value {
+            TomlValue::Table(inner) => leaves(inner, &path, out),
+            _ => out.push(path.join(".")),
+        }
+    }
+}
+
 /// The names of the workspace's dependencies, however they are written:
 /// lines of `[workspace.dependencies]`, tables of their own
 /// (`[workspace.dependencies.common]`) and dotted keys under `[workspace]`
