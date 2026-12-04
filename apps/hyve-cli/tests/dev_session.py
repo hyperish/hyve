@@ -437,6 +437,10 @@ class Shell:
                        BASH_SILENCE_DEPRECATION_WARNING="1")
             for k in ["NO_COLOR", "CI", "APP_ADDR"]:
                 env.pop(k, None)
+            # A server address the caller's environment has (a CI runner sets
+            # some) would be one more server to the stand-ins.
+            for k in [k for k in env if k.endswith("_ADDR")]:
+                env.pop(k, None)
             argv = ["bash", "--norc", "--noprofile", "-i"] if shell.endswith("bash") \
                 else ["zsh", "-f", "-i"]
             os.execve(shell, argv, env)

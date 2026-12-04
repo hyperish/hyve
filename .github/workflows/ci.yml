@@ -253,12 +253,16 @@ jobs:
           test ! -e ios && test ! -e src/main.rs
           hyve dev > "$RUNNER_TEMP/dev.log" 2>&1 &
           dev=$!
+          # The page and the server come up on their own: since the tools
+          # install side by side, the page can be first while the server
+          # still compiles. Wait for both, as `hyve ready` does.
           for _ in $(seq 1 600); do
-            if curl --silent --fail --max-time 2 --output /dev/null http://127.0.0.1:8080/; then break; fi
+            if curl --silent --fail --max-time 2 --output /dev/null http://127.0.0.1:8080/ &&
+              curl --silent --fail --max-time 2 --output /dev/null http://127.0.0.1:8080/v1/notes; then break; fi
             if ! kill -0 "$dev" 2>/dev/null; then break; fi
             sleep 5
           done
-          echo "the first run took $(( $(date +%s) - started )) s to serve the page or to stop"
+          echo "the first run took $(( $(date +%s) - started )) s to serve the page and the server, or to stop"
           grep -E '^hyve|Installed package|^error|^  (help|hint)|info: (downloading|installing) component' "$RUNNER_TEMP/dev.log" || true
 
           # hyve installed the framework tools for real, into its own folder.

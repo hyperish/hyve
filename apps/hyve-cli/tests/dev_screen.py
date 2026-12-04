@@ -152,7 +152,8 @@ else:
     servers = sorted(
         (k[:-5].lower().replace("_", "-"), v)
         for k, v in os.environ.items()
-        if k.endswith("_ADDR") and k != "APP_ADDR"
+        # Only what hyve gives a server: a host and a port.
+        if k.endswith("_ADDR") and k != "APP_ADDR" and v.rsplit(":", 1)[-1].isdigit()
     )
     say("hyve-orbic: codegen: 1 checked, 0 written")
     compile_lines("api", "0.52")
@@ -294,6 +295,10 @@ class Dev:
             os.environ["CARGO_NET_OFFLINE"] = "true"
             os.environ["CARGO_TARGET_DIR"] = os.path.join(cwd, "target")
             for k in ["NO_COLOR", "CI", "APP_ADDR"]:
+                os.environ.pop(k, None)
+            # A server address the caller's environment has (a CI runner sets
+            # some) would be one more server to the stand-ins.
+            for k in [k for k in os.environ if k.endswith("_ADDR")]:
                 os.environ.pop(k, None)
             os.environ.update(env or {})
             os.execv(hyve, [hyve, "dev", "--no-install"] + list(args))
