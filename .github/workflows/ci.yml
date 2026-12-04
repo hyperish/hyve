@@ -9,8 +9,8 @@ on:
 
 env:
   # Use the sibling revisions exercised together in platform acceptance.
-  ORBIC_REF: 62b33f21cb4a2847c067efffce6a5fc02d40e087
-  SERGE_REF: 794ec62ab618f255e9b64344c84229aa949a672d
+  ORBIC_REF: 460bdcaf630b5756cb7ba911617dc33746bd163b
+  SERGE_REF: 48e5269f9cb108042102b0a5ed78c30e1690e29f
   CARGO_TERM_COLOR: always
   # Must match `rust-version` in Cargo.toml (hyperish/docs 05-development-rules.md §8).
   MSRV: "1.85"
@@ -277,9 +277,9 @@ jobs:
           curl --silent --show-error --fail --output /dev/null http://127.0.0.1:8080/app_bg.wasm
           curl --silent --show-error --fail http://127.0.0.1:8080/v1/notes
 
-          # Nothing that was not chosen is started. serge 0.1.2 on crates.io
-          # does not know the `desktop` key yet and still tries the window.
-          if [[ "$SERGE" == sibling ]] && grep -F 'native window' "$RUNNER_TEMP/dev.log"; then
+          # Nothing that was not chosen is started: serge knows the `desktop`
+          # key from 0.1.3 on, from crates.io as from the sibling.
+          if grep -F 'native window' "$RUNNER_TEMP/dev.log"; then
             echo "the desktop window was not chosen" >&2
             exit 1
           fi
