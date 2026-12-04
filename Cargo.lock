@@ -337,6 +337,7 @@ dependencies = [
  "hyve-parser",
  "hyve-serde",
  "hyve-update",
+ "ring",
  "rustix",
  "signal-hook",
  "tempfile",

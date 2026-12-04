@@ -13,11 +13,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use crate::Fail;
 use crate::dev::Signals;
 use crate::dev::board::Mark;
 use crate::screen::{Screen, Source};
 use crate::workspace::{self, Found, Tool, Workspace};
+use crate::{Fail, prebuilt};
 
 /// Waits for `child`, checking `signals` and `stop` every 50 ms: a signal,
 /// or `stop` saying so, kills it. `None` when it was killed, or when it
@@ -229,7 +229,8 @@ pub(crate) fn find(
 
 /// Installs `<framework>-cli` at exactly `version` from crates.io into
 /// `root`, in the background. Only `hyve dev` does this, and not with
-/// `--no-install`.
+/// `--no-install`. `hyve` carries no prebuilt archive of a framework's tool
+/// yet ([`prebuilt`], decision record #7), so it is compiled.
 fn install_job(
     ws: &Workspace,
     screen: &Screen,
@@ -409,6 +410,124 @@ pub(crate) fn wasm_target(ws: &Workspace, screen: &Screen) -> Option<Job> {
         handle: Some(handle),
         cancel,
     })
+}
+
+/// Downloads the `wasm-bindgen` that `hyve-serge` looks for in the folder
+/// `hyve` keeps for itself, next to the installs, when `hyve` carries the
+/// SHA-256 of an archive for this machine ([`prebuilt`]). `hyve-serge`
+/// would otherwise compile it after the page's first build, in front of the
+/// page. Only for a page (the caller checks), and only when the first
+/// `wasm-bindgen` of `Cargo.lock` (the one `hyve-serge` reads) comes from
+/// crates.io and neither `PATH` nor the folder has that version. When it
+/// cannot be downloaded, nothing changes: `hyve-serge` installs it as
+/// before. `hyve` never compiles it (`docs/01-dx-and-dsl.md` §2,
+/// `wasm-bindgen`을 먼저).
+pub(crate) fn wasm_bindgen(ws: &Workspace, screen: &Screen) -> Option<Job> {
+    const PACKAGE: &str = "wasm-bindgen-cli";
+    let locked = ws.locked_versions().ok()?;
+    let wanted = locked.iter().find(|l| l.name == "wasm-bindgen")?;
+    if !wanted.from_crates_io {
+        return None;
+    }
+    let version = wanted.version.clone();
+    let root = workspace::tools_dir()?.join(format!("{PACKAGE}-{version}"));
+    let program = root
+        .join("bin")
+        .join(format!("wasm-bindgen{}", std::env::consts::EXE_SUFFIX));
+    if runs_as(Path::new("wasm-bindgen"), &version) || runs_as(&program, &version) {
+        return None;
+    }
+    let archive = prebuilt::archive(PACKAGE, &version)?;
+    let name = format!("{PACKAGE} {version}");
+    if screen.tty() {
+        screen.say(
+            Mark::Info,
+            &format!(
+                "downloading {name} ({}) once, into {}",
+                archive.target,
+                shorten(&root)
+            ),
+        );
+    } else {
+        screen.say(
+            Mark::Info,
+            &format!(
+                "downloading {name} built for {} into {} (only hyve uses it; `hyve dev --no-install` does not install)",
+                archive.target,
+                root.display()
+            ),
+        );
+    }
+    let cancel = Arc::new(AtomicBool::new(false));
+    let stop = Arc::clone(&cancel);
+    let tty = screen.tty();
+    let done = screen.done_sender();
+    let say = screen.say_sender();
+    let row = screen.row_sender();
+    let job_name = name.clone();
+    let handle = std::thread::spawn(move || {
+        let started = Instant::now();
+        let stopped = || stop.load(Ordering::SeqCst);
+        row(&job_name, Some("downloading"));
+        let fetched = prebuilt::Fetcher::default().install_until(&archive, &root, &stopped);
+        if fetched.is_ok() && runs_as(&program, &version) {
+            if !tty {
+                // A done row is not written without a terminal; this line is
+                // what a log (and CI's first run) reads.
+                say(
+                    Mark::Info,
+                    &format!(
+                        "{job_name} downloaded in {:.1}s; its SHA-256 matched",
+                        started.elapsed().as_secs_f64()
+                    ),
+                );
+            }
+            done(
+                &job_name,
+                &format!("{job_name} downloaded · SHA-256 matched"),
+                started.elapsed(),
+            );
+            return Ok(None);
+        }
+        row(&job_name, None);
+        // `hyve` is stopping: neither a failure to report nor a reason to
+        // take back what was fetched.
+        if stopped() {
+            return Ok(None);
+        }
+        let why = match fetched {
+            Ok(()) => {
+                archive.remove_from(&root);
+                "the downloaded program does not run here".to_owned()
+            }
+            Err(why) => why,
+        };
+        say(
+            Mark::Warn,
+            &format!("could not download {job_name}: {why}; hyve-serge will compile it"),
+        );
+        Ok(None)
+    });
+    Some(Job {
+        name,
+        handle: Some(handle),
+        cancel,
+    })
+}
+
+/// Whether `program --version` has `version` as a word, as `hyve-serge`
+/// tests its `wasm-bindgen`.
+fn runs_as(program: &Path, version: &str) -> bool {
+    prebuilt::own_group(&mut Command::new(program))
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .is_ok_and(|out| {
+            String::from_utf8_lossy(&out.stdout)
+                .split_whitespace()
+                .any(|word| word == version)
+        })
 }
 
 /// `~/.cargo/hyve-tools/…` for a path under the home folder.

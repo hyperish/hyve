@@ -12,14 +12,18 @@ use crate::Fail;
 /// Frameworks whose stages `hyve` calls through `hyve-<framework>`, in order.
 const FRAMEWORKS: [&str; 2] = ["orbic", "serge"];
 
+/// The packages whose locked version decides which tool to use: the
+/// frameworks, and `wasm-bindgen`, whose program must be the same version.
+const LOCKED: [&str; 3] = ["orbic", "serge", "wasm-bindgen"];
+
 /// How `Cargo.lock` names a package that comes from crates.io.
 const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
 
-/// A framework as `Cargo.lock` has it.
+/// A framework (or `wasm-bindgen`) as `Cargo.lock` has it.
 pub(crate) struct Locked {
-    name: String,
-    version: String,
-    from_crates_io: bool,
+    pub(crate) name: String,
+    pub(crate) version: String,
+    pub(crate) from_crates_io: bool,
 }
 
 /// A framework's stage program.
@@ -658,7 +662,7 @@ impl Workspace {
                 })
             };
             if let (Some(name), Some(version)) = (field("name"), field("version")) {
-                if FRAMEWORKS.contains(&name.as_str()) {
+                if LOCKED.contains(&name.as_str()) {
                     found.push(Locked {
                         name,
                         version,

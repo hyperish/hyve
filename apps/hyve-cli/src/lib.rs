@@ -23,6 +23,7 @@ mod init;
 mod ios;
 mod lint;
 mod manifest;
+mod prebuilt;
 mod screen;
 mod templates;
 mod term;

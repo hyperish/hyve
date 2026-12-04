@@ -547,10 +547,14 @@ fn session(ctx: &mut Ctx, t0: Instant) -> Result<Outcome, Fail> {
     if let Some(lock) = lock {
         screen.phase("lock", lock);
     }
-    // A page waits for the WebAssembly target as well as for serge.
+    // A page waits for the WebAssembly target, and for the `wasm-bindgen`
+    // being downloaded, as well as for serge.
     let pages = plan.procs.iter().any(|p| p.page.is_some());
     if !legacy && o.install && pages {
         if let Some(job) = tools::wasm_target(&ws, screen) {
+            jobs.push((None, job));
+        }
+        if let Some(job) = tools::wasm_bindgen(&ws, screen) {
             jobs.push((None, job));
         }
     }

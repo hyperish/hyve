@@ -1149,8 +1149,10 @@ fn ask_inside(
 }
 
 /// How many of the tools the first `hyve dev` of this project needs are
-/// neither in `hyve`'s own folder nor on `PATH`. Only looks at folders; it
-/// runs nothing.
+/// neither in `hyve`'s own folder nor on `PATH` and are to be compiled.
+/// `wasm-bindgen-cli` is downloaded where `hyve` carries its archive for
+/// this machine (`prebuilt`), so it does not count there. Only looks at
+/// folders; it runs nothing.
 fn missing_tools(template: &str, platforms: Platforms) -> usize {
     let Some(kept) = crate::workspace::tools_dir() else {
         return 0;
@@ -1166,7 +1168,9 @@ fn missing_tools(template: &str, platforms: Platforms) -> usize {
     }
     if template != "orbic-service" && platforms.runs_here() {
         needed.push(("serge-cli", templates::SERGE, "hyve-serge"));
-        if platforms.web {
+        if platforms.web
+            && crate::prebuilt::archive("wasm-bindgen-cli", templates::WASM_BINDGEN).is_none()
+        {
             needed.push(("wasm-bindgen-cli", templates::WASM_BINDGEN, "wasm-bindgen"));
         }
     }

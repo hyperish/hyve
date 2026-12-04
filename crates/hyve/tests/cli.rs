@@ -2610,6 +2610,292 @@ fn an_install_that_does_not_give_the_tool_fails() {
     assert_eq!(run.stages, "");
 }
 
+/// A `curl` that logs what it was asked and fails as without a network, so
+/// that no test downloads anything.
+#[cfg(unix)]
+fn offline_curl(bin: &Path, log: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(bin).unwrap();
+    let path = bin.join("curl");
+    std::fs::write(
+        &path,
+        format!(
+            "#!/bin/sh\necho \"$*\" >> {}\necho 'curl: (6) Could not resolve host: github.com' >&2\nexit 6\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// For a web app, `hyve dev` fetches `wasm-bindgen` into its folder before
+/// the stages start, when it carries the checksum of an archive for this
+/// machine. When the download fails it says so and the stages run as before:
+/// `hyve-serge` installs it. `hyve` itself never compiles it
+/// (`docs/01-dx-and-dsl.md` §2, `wasm-bindgen`을 먼저).
+#[cfg(unix)]
+#[test]
+fn dev_fetches_wasm_bindgen_for_a_web_app_before_the_stages() {
+    // The version the templates pin, which hyve has archives for.
+    const WASM_BINDGEN: &str = "0.2.130";
+    let d = registry_workspace("0.1.0", Some("0.2.0"));
+    let append = |file: &str, text: &str| {
+        let path = d.join(file);
+        let mut s = std::fs::read_to_string(&path).unwrap();
+        s.push_str(text);
+        std::fs::write(&path, s).unwrap();
+    };
+    append(
+        "Cargo.lock",
+        &format!(
+            "\n[[package]]\nname = \"wasm-bindgen\"\nversion = \"{WASM_BINDGEN}\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n"
+        ),
+    );
+    let bin = d.join("bin");
+    let curl_log = d.join("curl.log");
+    offline_curl(&bin, &curl_log);
+    telling_tool(&bin, "orbic", "0.1.0");
+    telling_tool(&bin, "serge", "0.2.0");
+    let curled = || std::fs::read_to_string(&curl_log).unwrap_or_default();
+
+    // Not a web app: nothing to fetch.
+    let run = hyve_installing(&d, &bin, &["dev"]);
+    assert!(run.output.status.success(), "{}", stderr(&run.output));
+    assert_eq!(curled(), "");
+
+    append("Cargo.toml", "\n[package.metadata.serge]\nweb = true\n");
+    let run = hyve_installing(&d, &bin, &["dev"]);
+    let e = stderr(&run.output);
+    assert!(run.output.status.success(), "{e}");
+    let root = run.tools.join(format!("wasm-bindgen-cli-{WASM_BINDGEN}"));
+    assert!(
+        e.contains(&format!(
+            "hyve: downloading wasm-bindgen-cli {WASM_BINDGEN} built for "
+        )),
+        "{e}"
+    );
+    assert!(
+        e.contains(&format!(
+            "hyve: could not download wasm-bindgen-cli {WASM_BINDGEN}: downloading https://github.com/wasm-bindgen/wasm-bindgen/releases/download/{WASM_BINDGEN}/wasm-bindgen-{WASM_BINDGEN}-"
+        )),
+        "{e}"
+    );
+    assert!(
+        e.contains("Could not resolve host: github.com; hyve-serge will compile it"),
+        "{e}"
+    );
+    assert_eq!(curled().lines().count(), 1, "{}", curled());
+    assert!(curled().contains("--proto =https"), "{}", curled());
+    // Nothing is left behind, `hyve` compiled nothing, and both stages ran,
+    // `hyve-serge` told that it may install.
+    assert!(!root.join("bin").exists());
+    assert!(!e.contains(".download-"), "{e}");
+    assert_eq!(run.installs, "");
+    assert_eq!(run.stages.lines().count(), 2, "{}", run.stages);
+    assert!(
+        run.stages.contains("serge dev --web -p app "),
+        "{}",
+        run.stages
+    );
+    assert!(run.stages.contains("| install=1"), "{}", run.stages);
+
+    // Not with `--native`, `--no-install`, or another command.
+    std::fs::remove_file(&curl_log).unwrap();
+    for args in [
+        &["dev", "--native"][..],
+        &["dev", "--no-install"],
+        &["codegen"],
+    ] {
+        let run = hyve_installing(&d, &bin, args);
+        assert!(
+            run.output.status.success(),
+            "{args:?}: {}",
+            stderr(&run.output)
+        );
+        assert_eq!(curled(), "", "{args:?}");
+    }
+
+    // Not when `wasm-bindgen` on PATH is that version already.
+    std::fs::write(
+        bin.join("wasm-bindgen"),
+        format!("#!/bin/sh\necho wasm-bindgen {WASM_BINDGEN}\n"),
+    )
+    .unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(
+            bin.join("wasm-bindgen"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+    }
+    let run = hyve_installing(&d, &bin, &["dev"]);
+    assert!(run.output.status.success(), "{}", stderr(&run.output));
+    assert_eq!(curled(), "");
+
+    // A version hyve has no archive for is left to `hyve-serge`, silently.
+    std::fs::remove_file(bin.join("wasm-bindgen")).unwrap();
+    let lock = std::fs::read_to_string(d.join("Cargo.lock")).unwrap();
+    std::fs::write(
+        d.join("Cargo.lock"),
+        lock.replace(
+            &format!("version = \"{WASM_BINDGEN}\""),
+            "version = \"0.2.1\"",
+        ),
+    )
+    .unwrap();
+    let run = hyve_installing(&d, &bin, &["dev"]);
+    let e = stderr(&run.output);
+    assert!(run.output.status.success(), "{e}");
+    assert_eq!(curled(), "");
+    assert!(!e.contains("wasm-bindgen"), "{e}");
+}
+
+/// The server starts while `wasm-bindgen` downloads, the page waits for
+/// it, and a signal does not wait for a download that is slow
+/// (`docs/01-dx-and-dsl.md` §2, `wasm-bindgen`을 먼저). SIGTERM goes to
+/// `hyve` alone; Ctrl-C in a terminal goes to its whole process group,
+/// which must not make the stop look like a failed download.
+#[cfg(unix)]
+#[test]
+fn dev_starts_the_server_while_wasm_bindgen_downloads() {
+    // The group case depends on which thread sees the signal first, so it
+    // runs a few times.
+    slow_download_stopped_by("TERM", false);
+    for _ in 0..3 {
+        slow_download_stopped_by("INT", true);
+    }
+}
+
+#[cfg(unix)]
+fn slow_download_stopped_by(signal: &str, group: bool) {
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::process::CommandExt;
+    use std::time::{Duration, Instant};
+    const WASM_BINDGEN: &str = "0.2.130";
+    let d = registry_workspace("0.1.0", Some("0.2.0"));
+    let append = |file: &str, text: &str| {
+        let path = d.join(file);
+        let mut s = std::fs::read_to_string(&path).unwrap();
+        s.push_str(text);
+        std::fs::write(&path, s).unwrap();
+    };
+    append(
+        "Cargo.lock",
+        &format!(
+            "\n[[package]]\nname = \"wasm-bindgen\"\nversion = \"{WASM_BINDGEN}\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n"
+        ),
+    );
+    append("Cargo.toml", "\n[package.metadata.serge]\nweb = true\n");
+    let bin = d.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let exe = |name: &str, body: &str| {
+        let path = bin.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    // A download that does not end by itself.
+    exe(
+        "curl",
+        "echo \"curl $$\" >> \"$HYVE_FAKE_LOG\"\nexec sleep 30",
+    );
+    // Stages that run until their lifeline closes.
+    for (framework, version) in [("orbic", "0.1.0"), ("serge", "0.2.0")] {
+        exe(
+            &format!("hyve-{framework}"),
+            &format!(
+                "if [ \"$1\" = stages ]; then printf '%s\\n' {version} dev codegen; exit 0; fi\n\
+                 echo \"{framework} $1\" >> \"$HYVE_FAKE_LOG\"\n\
+                 cat > /dev/null"
+            ),
+        );
+    }
+    let log = d.join("stages.log");
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_hyve"));
+    cmd.arg("dev")
+        .current_dir(&d)
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .env(
+            "CARGO",
+            std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()),
+        )
+        .env("CARGO_HOME", d.join("cargo-home"))
+        .env("CARGO_TARGET_DIR", d.join("target"))
+        .env("CARGO_NET_OFFLINE", "true")
+        .env("HYVE_FAKE_LOG", &log)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    if group {
+        // Its own group, as a shell gives a foreground job.
+        cmd.process_group(0);
+    }
+    let child = cmd.spawn().unwrap();
+    let said = || std::fs::read_to_string(&log).unwrap_or_default();
+    let started = Instant::now();
+    while !(said().contains("orbic dev") && said().contains("curl ")) {
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "the server and the download did not start: {}",
+            said()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!said().contains("serge dev"), "the page waits: {}", said());
+    let stopping = Instant::now();
+    // `--` before a group's negative id: procps's `kill` (Linux) reads
+    // `-<n>` after a signal as another signal.
+    let to = if group {
+        format!("-{}", child.id())
+    } else {
+        child.id().to_string()
+    };
+    let killed = Command::new("kill")
+        .args(["-s", signal, "--", &to])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let o = child.wait_with_output().unwrap();
+    let code = if signal == "INT" { 130 } else { 143 };
+    assert_eq!(o.status.code(), Some(code), "{}", stderr(&o));
+    assert!(
+        stopping.elapsed() < Duration::from_secs(5),
+        "stopping took {:?}",
+        stopping.elapsed()
+    );
+    let curl = said()
+        .lines()
+        .find_map(|l| l.strip_prefix("curl ").map(str::to_owned))
+        .unwrap();
+    let alive = Command::new("kill")
+        .args(["-0", curl.trim()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(!alive.success(), "curl {curl} was left running");
+    assert!(
+        !stderr(&o).contains("could not download"),
+        "a stop is not a failure: {}",
+        stderr(&o)
+    );
+    let tools = d.join("cargo-home/hyve-tools");
+    assert!(
+        !tools
+            .join(format!("wasm-bindgen-cli-{WASM_BINDGEN}/bin"))
+            .exists()
+    );
+    let left: Vec<_> = std::fs::read_dir(&tools)
+        .map(|r| r.map(|e| e.unwrap().file_name()).collect())
+        .unwrap_or_default();
+    assert!(
+        !left
+            .iter()
+            .any(|n| n.to_string_lossy().contains(".download-")),
+        "{left:?}"
+    );
+}
+
 /// A port nothing listens on now (the system picked it).
 #[cfg(unix)]
 fn free_port() -> u16 {
