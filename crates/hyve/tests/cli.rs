@@ -2844,13 +2844,15 @@ fn slow_download_stopped_by(signal: &str, group: bool) {
     std::thread::sleep(Duration::from_millis(300));
     assert!(!said().contains("serge dev"), "the page waits: {}", said());
     let stopping = Instant::now();
+    // `--` before a group's negative id: procps's `kill` (Linux) reads
+    // `-<n>` after a signal as another signal.
     let to = if group {
         format!("-{}", child.id())
     } else {
         child.id().to_string()
     };
     let killed = Command::new("kill")
-        .args([format!("-{signal}"), to])
+        .args(["-s", signal, "--", &to])
         .status()
         .unwrap();
     assert!(killed.success());
