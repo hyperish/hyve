@@ -13,8 +13,15 @@ console.workspace = true
 hyve-update.workspace = true
 hyve-core.workspace = true
 hyve-diagnostics.workspace = true
+hyve-parser.workspace = true
 hyve-serde.workspace = true
 tempfile.workspace = true
+cliclack.workspace = true
+textwrap.workspace = true
+signal-hook.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["termios"] }
 
 [lints]
 workspace = true
