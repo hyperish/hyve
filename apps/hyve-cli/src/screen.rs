@@ -134,6 +134,11 @@ enum Msg {
         mark: Mark,
         text: String,
     },
+    /// A job of `hyve`'s own that prints nothing is at work: its status row.
+    Working {
+        job: String,
+        what: String,
+    },
     Done {
         job: String,
         text: String,
@@ -363,6 +368,24 @@ impl Screen {
             } else {
                 plain(text);
             }
+        }
+    }
+
+    /// A way for a job's thread that prints nothing of its own (a download)
+    /// to show its status row: `Some(what)` while it works, `None` when it
+    /// ends without [`Screen::done`]. Only on a terminal.
+    pub(crate) fn row_sender(&self) -> impl Fn(&str, Option<&str>) + Send + 'static {
+        let tx = self.tx.clone();
+        move |job: &str, what: Option<&str>| {
+            let _ = tx.send(match what {
+                Some(what) => Msg::Working {
+                    job: job.to_owned(),
+                    what: what.to_owned(),
+                },
+                None => Msg::Ended {
+                    from: Source::Job(job.to_owned()),
+                },
+            });
         }
     }
 
@@ -696,6 +719,14 @@ impl Ui {
                 Some(held) => held.push((Instant::now(), Held::Said(mark, text))),
                 None => self.say(mark, &text),
             },
+            Msg::Working { job, what } => {
+                if self.tty {
+                    let now = Instant::now();
+                    let since = self.working.get(&job).map_or(now, |w| w.1);
+                    self.working.insert(job, (what, since, now));
+                    self.draw_status();
+                }
+            }
             Msg::Done { job, text, elapsed } => {
                 self.working.remove(&job);
                 self.jobs.push((job, elapsed));
@@ -2573,6 +2604,50 @@ mod tests {
             ui.jobs,
             [("Cargo.lock".to_owned(), Duration::from_millis(61))]
         );
+    }
+
+    #[test]
+    fn a_job_that_prints_nothing_has_a_row_until_it_ends() {
+        // The download of `wasm-bindgen` (dev/tools.rs) says it is at work,
+        // then ends with a done row, or without one when it fails or stops.
+        let mut ui = ui(false);
+        let job = "wasm-bindgen-cli 0.2.130";
+        ui.handle(Msg::Working {
+            job: job.into(),
+            what: "downloading".into(),
+        });
+        assert_eq!(
+            ui.working.get(job).map(|w| w.0.as_str()),
+            Some("downloading")
+        );
+        ui.handle(Msg::Ended {
+            from: Source::Job(job.into()),
+        });
+        assert!(ui.working.is_empty());
+        ui.handle(Msg::Working {
+            job: job.into(),
+            what: "downloading".into(),
+        });
+        ui.handle(Msg::Done {
+            job: job.into(),
+            text: format!("{job} downloaded · SHA-256 matched"),
+            elapsed: Duration::from_millis(640),
+        });
+        assert!(ui.working.is_empty());
+        // Without a terminal there are no rows to draw.
+        let mut plain = Ui::new(
+            false,
+            Header {
+                title: "notes".into(),
+                parts: "web".into(),
+                keys: false,
+            },
+        );
+        plain.handle(Msg::Working {
+            job: job.into(),
+            what: "downloading".into(),
+        });
+        assert!(plain.working.is_empty());
     }
 
     #[test]

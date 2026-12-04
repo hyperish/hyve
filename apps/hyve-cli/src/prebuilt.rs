@@ -173,7 +173,7 @@ impl Fetcher {
         stop: &dyn Fn() -> bool,
     ) -> Result<(), String> {
         let file = work.join("archive.tar.gz");
-        let mut curl = Command::new(&self.curl)
+        let mut curl = own_group(&mut Command::new(&self.curl))
             .args(["--fail", "--silent", "--show-error", "--location"])
             .args(["--proto", "=https", "--proto-redir", "=https"])
             .args([
@@ -228,7 +228,7 @@ impl Fetcher {
         }
         let unpacked = work.join("unpacked");
         std::fs::create_dir_all(&unpacked).map_err(|e| format!("{}: {e}", unpacked.display()))?;
-        let out = Command::new(&self.tar)
+        let out = own_group(&mut Command::new(&self.tar))
             .arg("-xzf")
             .arg(&file)
             .arg("-C")
@@ -263,6 +263,26 @@ impl Fetcher {
         }
         Ok(())
     }
+}
+
+/// `cmd` in a process group of its own, so that the terminal's Ctrl-C,
+/// which reaches every process of `hyve`'s group, does not end it: a
+/// download is stopped by `hyve` (see [`Fetcher::install_until`]), which can
+/// then tell a stop from a failure. If `hyve` is killed outright, `curl`
+/// still ends at its `--max-time`.
+pub(crate) fn own_group(cmd: &mut Command) -> &mut Command {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NEW_PROCESS_GROUP: Ctrl-C is not delivered to it.
+        cmd.creation_flags(0x0000_0200);
+    }
+    cmd
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {

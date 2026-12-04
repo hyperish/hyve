@@ -2753,11 +2753,24 @@ fn dev_fetches_wasm_bindgen_for_a_web_app_before_the_stages() {
 
 /// The server starts while `wasm-bindgen` downloads, the page waits for
 /// it, and a signal does not wait for a download that is slow
-/// (`docs/01-dx-and-dsl.md` §2, `wasm-bindgen`을 먼저).
+/// (`docs/01-dx-and-dsl.md` §2, `wasm-bindgen`을 먼저). SIGTERM goes to
+/// `hyve` alone; Ctrl-C in a terminal goes to its whole process group,
+/// which must not make the stop look like a failed download.
 #[cfg(unix)]
 #[test]
 fn dev_starts_the_server_while_wasm_bindgen_downloads() {
+    // The group case depends on which thread sees the signal first, so it
+    // runs a few times.
+    slow_download_stopped_by("TERM", false);
+    for _ in 0..3 {
+        slow_download_stopped_by("INT", true);
+    }
+}
+
+#[cfg(unix)]
+fn slow_download_stopped_by(signal: &str, group: bool) {
     use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::process::CommandExt;
     use std::time::{Duration, Instant};
     const WASM_BINDGEN: &str = "0.2.130";
     let d = registry_workspace("0.1.0", Some("0.2.0"));
@@ -2798,8 +2811,8 @@ fn dev_starts_the_server_while_wasm_bindgen_downloads() {
         );
     }
     let log = d.join("stages.log");
-    let child = Command::new(env!("CARGO_BIN_EXE_hyve"))
-        .arg("dev")
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_hyve"));
+    cmd.arg("dev")
         .current_dir(&d)
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .env(
@@ -2812,9 +2825,12 @@ fn dev_starts_the_server_while_wasm_bindgen_downloads() {
         .env("HYVE_FAKE_LOG", &log)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
+        .stderr(std::process::Stdio::piped());
+    if group {
+        // Its own group, as a shell gives a foreground job.
+        cmd.process_group(0);
+    }
+    let child = cmd.spawn().unwrap();
     let said = || std::fs::read_to_string(&log).unwrap_or_default();
     let started = Instant::now();
     while !(said().contains("orbic dev") && said().contains("curl ")) {
@@ -2828,13 +2844,19 @@ fn dev_starts_the_server_while_wasm_bindgen_downloads() {
     std::thread::sleep(Duration::from_millis(300));
     assert!(!said().contains("serge dev"), "the page waits: {}", said());
     let stopping = Instant::now();
+    let to = if group {
+        format!("-{}", child.id())
+    } else {
+        child.id().to_string()
+    };
     let killed = Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
+        .args([format!("-{signal}"), to])
         .status()
         .unwrap();
     assert!(killed.success());
     let o = child.wait_with_output().unwrap();
-    assert_eq!(o.status.code(), Some(143), "{}", stderr(&o));
+    let code = if signal == "INT" { 130 } else { 143 };
+    assert_eq!(o.status.code(), Some(code), "{}", stderr(&o));
     assert!(
         stopping.elapsed() < Duration::from_secs(5),
         "stopping took {:?}",

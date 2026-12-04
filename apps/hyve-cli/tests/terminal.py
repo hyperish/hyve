@@ -14,7 +14,7 @@ leftovers, and colour and glyphs follow NO_COLOR and TERM.
 "Start hyve dev now?" is always answered `n` here: the templates' ports
 (3000, 8080) are not this test's to take.
 """
-import fcntl, os, re, select, shutil, struct, subprocess, sys, tempfile, termios, time
+import fcntl, os, platform, re, select, shutil, struct, subprocess, sys, tempfile, termios, time
 
 HYVE = os.path.abspath(sys.argv[1])
 DOWN, LEFT, ESC, CTRL_C, CTRL_E, BACKSPACE = "\x1b[B", "\x1b[D", "\x1b", "\x03", "\x05", "\x7f"
@@ -642,7 +642,14 @@ try:
         for row in rows[1:]:
             assert row == "" or row[0] in "│└ ", (cols, row, shown)
         said = re.sub(r"\s+", " ", " ".join(rows))
-        assert "The first hyve dev builds the 3 tools" in said, shown
+        # orbic-cli and serge-cli are built; wasm-bindgen-cli is downloaded
+        # where hyve carries its archive (src/prebuilt.rs `here`), and built
+        # elsewhere.
+        downloads = (platform.system(), platform.machine()) in {
+            ("Darwin", "arm64"), ("Darwin", "x86_64"), ("Linux", "x86_64"),
+            ("Linux", "aarch64"), ("Windows", "AMD64")}
+        built = 2 if downloads else 3
+        assert f"The first hyve dev builds the {built} tools" in said, shown
         assert "hyve dev --no-install" in said, shown
         assert all("hyve de" not in row or "hyve dev" in row for row in rows), shown
         if cols == 40:

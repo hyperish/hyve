@@ -460,26 +460,46 @@ pub(crate) fn wasm_bindgen(ws: &Workspace, screen: &Screen) -> Option<Job> {
     }
     let cancel = Arc::new(AtomicBool::new(false));
     let stop = Arc::clone(&cancel);
+    let tty = screen.tty();
     let done = screen.done_sender();
     let say = screen.say_sender();
+    let row = screen.row_sender();
     let job_name = name.clone();
     let handle = std::thread::spawn(move || {
         let started = Instant::now();
         let stopped = || stop.load(Ordering::SeqCst);
-        let why = match prebuilt::Fetcher::default().install_until(&archive, &root, &stopped) {
-            Ok(()) if runs_as(&program, &version) => {
-                done(
-                    &job_name,
-                    &format!("{job_name} downloaded · SHA-256 matched"),
-                    started.elapsed(),
+        row(&job_name, Some("downloading"));
+        let fetched = prebuilt::Fetcher::default().install_until(&archive, &root, &stopped);
+        if fetched.is_ok() && runs_as(&program, &version) {
+            if !tty {
+                // A done row is not written without a terminal; this line is
+                // what a log (and CI's first run) reads.
+                say(
+                    Mark::Info,
+                    &format!(
+                        "{job_name} downloaded in {:.1}s; its SHA-256 matched",
+                        started.elapsed().as_secs_f64()
+                    ),
                 );
-                return Ok(None);
             }
+            done(
+                &job_name,
+                &format!("{job_name} downloaded · SHA-256 matched"),
+                started.elapsed(),
+            );
+            return Ok(None);
+        }
+        row(&job_name, None);
+        // `hyve` is stopping: neither a failure to report nor a reason to
+        // take back what was fetched.
+        if stopped() {
+            return Ok(None);
+        }
+        let why = match fetched {
             Ok(()) => {
                 archive.remove_from(&root);
                 "the downloaded program does not run here".to_owned()
             }
-            Err(_) if stopped() => return Ok(None),
             Err(why) => why,
         };
         say(
@@ -498,7 +518,7 @@ pub(crate) fn wasm_bindgen(ws: &Workspace, screen: &Screen) -> Option<Job> {
 /// Whether `program --version` has `version` as a word, as `hyve-serge`
 /// tests its `wasm-bindgen`.
 fn runs_as(program: &Path, version: &str) -> bool {
-    Command::new(program)
+    prebuilt::own_group(&mut Command::new(program))
         .arg("--version")
         .stdin(Stdio::null())
         .stderr(Stdio::null())
