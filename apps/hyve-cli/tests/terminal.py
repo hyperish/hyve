@@ -237,7 +237,7 @@ try:
     assert code == 0, shown
     for line in [
         "What are you building? · Monorepo",
-        "Created mono · monorepo: web (web), api, shared",
+        "Created mono · monorepo: web, api, shared",
         "apps/web",
         "http://127.0.0.1:8080/",
         "apps/api",
@@ -646,7 +646,7 @@ try:
         assert "hyve dev --no-install" in said, shown
         assert all("hyve de" not in row or "hyve dev" in row for row in rows), shown
         if cols == 40:
-            assert "monorepo: web (web), api, shared" in said, shown
+            assert "monorepo: web, api, shared" in said, shown
     #     At 30 columns a command moves left to stay whole on its line.
     code, raw, _ = run(work, ["init", "p30", "--template", "serge-app"], [
         ("Where does the UI run?", " " + DOWN * 2 + " \r"),

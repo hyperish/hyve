@@ -143,6 +143,10 @@ struct Target {
     /// Someone else answered at its address before the start. Until that
     /// one has gone, it is asked only once for each start of the server.
     stranger: bool,
+    /// A page that answered before the server its `/v1` goes to: its line
+    /// waits for that server, so that the address shown is one whose
+    /// calls work (a new user opens it at once).
+    held: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -388,6 +392,7 @@ impl Board {
             ran: false,
             first_ready: None,
             stranger: false,
+            held: false,
         };
         for (i, p) in plan.procs.iter().enumerate() {
             let name = |what: &str| {
@@ -543,13 +548,15 @@ impl Board {
         self.procs[proc].finished = Some(now);
     }
 
-    /// `proc` ended.
-    pub(crate) fn exited(&mut self, proc: usize) {
+    /// `proc` ended: what it ran is down, and pages held for it are said.
+    pub(crate) fn exited(&mut self, proc: usize, now: Instant) -> Vec<Out> {
         for t in &mut self.targets {
             if t.proc == proc {
                 t.state = State::Down;
+                t.held = false;
             }
         }
+        self.release_held(now, None)
     }
 
     /// What `plain` (a line of `proc` without escapes) means.
@@ -689,7 +696,12 @@ impl Board {
                 let mut e = self.server_event(server, proc, Mark::Fail, "Build failed");
                 e.extra
                     .push(Detail::Hint("it starts after the next save".into()));
-                vec![Out::Event(e)]
+                let mut out = vec![Out::Event(e)];
+                let st = self.target_of(Kind::Server, proc, server);
+                if st.is_some() {
+                    out.extend(self.release_held(now, st));
+                }
+                out
             }
             Line::BuildFailed { bin } => {
                 self.counts.failed_builds += 1;
@@ -713,6 +725,7 @@ impl Board {
                     self.server_event(server, proc, Mark::Fail, &format!("{text} ({status})"));
                 e.extra = vec![Detail::Hint("restarts after the next save".into())];
                 let mut out = vec![Out::Event(e)];
+                out.extend(self.release_held(now, None));
                 if self
                     .in_use
                     .take()
@@ -943,41 +956,15 @@ impl Board {
         let mut out = Vec::new();
         match target.kind {
             Kind::Page => {
-                let url = target
-                    .url
-                    .clone()
-                    .or_else(|| target.addr.map(|a| format!("http://{a}/")))
-                    .unwrap_or_default();
-                let mut e = self.event(target.proc, Mark::Ok, "Page ready on");
-                e.url = Some(url.clone());
-                if let Some((prefix, to)) = &self.procs[target.proc].proxy {
-                    // `0.0.0.0:3000` and `127.0.0.1:3000` are the same server
-                    // to a page on this machine.
-                    let place = |text: &str| {
-                        text.parse::<SocketAddr>()
-                            .map_or_else(|_| text.to_owned(), |a| near(a).to_string())
-                    };
-                    let to = self
-                        .servers
-                        .iter()
-                        .find(|s| {
-                            s.addr
-                                .as_ref()
-                                .is_some_and(|a| place(&a.to_string()) == place(to))
-                        })
-                        .filter(|_| !self.single)
-                        .map_or_else(|| to.clone(), |s| s.label.clone());
-                    e.extra.push(Detail::Route {
-                        prefix: prefix.clone(),
-                        to,
-                    });
+                let waits = self.proxied_server(t).is_some_and(|st| {
+                    let server = &self.targets[st];
+                    server.counted && !matches!(server.state, State::Ready | State::Down)
+                });
+                if waits {
+                    self.targets[t].held = true;
+                } else {
+                    out.push(Out::Event(self.page_event(t, now)));
                 }
-                if target.probing_only && self.stream {
-                    e.extra.push(Detail::Spare("(probed)".into()));
-                }
-                e.extra.push(Detail::Kept(when.clone()));
-                e.plain = Some(format!("{} ready at {url} ({when})", target.label));
-                out.push(Out::Event(e));
             }
             Kind::Server => {
                 let url = target.url.clone().unwrap_or_default();
@@ -1009,7 +996,81 @@ impl Board {
         }
         self.ready(t, now);
         self.targets[t].restarting = false;
+        out.extend(self.release_held(now, None));
         out.extend(self.all_ready(now));
+        out
+    }
+
+    /// "Page ready on" for page target `t`, timed `now`.
+    fn page_event(&self, t: usize, now: Instant) -> Event {
+        let target = &self.targets[t];
+        let when = duration(now.saturating_duration_since(self.t0));
+        let url = target
+            .url
+            .clone()
+            .or_else(|| target.addr.map(|a| format!("http://{a}/")))
+            .unwrap_or_default();
+        let mut e = self.event(target.proc, Mark::Ok, "Page ready on");
+        e.url = Some(url.clone());
+        if let Some((prefix, to)) = &self.procs[target.proc].proxy {
+            let to = self
+                .proxied_server(t)
+                .and_then(|st| self.targets[st].server)
+                .filter(|_| !self.single)
+                .map_or_else(|| to.clone(), |s| self.servers[s].label.clone());
+            e.extra.push(Detail::Route {
+                prefix: prefix.clone(),
+                to,
+            });
+        }
+        if target.probing_only && self.stream {
+            e.extra.push(Detail::Spare("(probed)".into()));
+        }
+        e.extra.push(Detail::Kept(when.clone()));
+        e.plain = Some(format!("{} ready at {url} ({when})", target.label));
+        e
+    }
+
+    /// The server target page `t`'s `/v1` goes to, when it is one of the
+    /// servers this session starts. `0.0.0.0:3000` and `127.0.0.1:3000`
+    /// are the same server to a page on this machine.
+    fn proxied_server(&self, t: usize) -> Option<usize> {
+        let (_, to) = self.procs[self.targets[t].proc].proxy.as_ref()?;
+        let place = |text: &str| {
+            text.parse::<SocketAddr>()
+                .map_or_else(|_| text.to_owned(), |a| near(a).to_string())
+        };
+        self.targets.iter().position(|st| {
+            st.kind == Kind::Server
+                && st.server.is_some_and(|s| {
+                    self.servers[s]
+                        .addr
+                        .as_ref()
+                        .is_some_and(|a| place(&a.to_string()) == place(to))
+                })
+        })
+    }
+
+    /// The lines of pages held for their server, now that it answers, has
+    /// stopped, or (`gave_up`) failed its first build: the page is said
+    /// either way, so that its address is never missing.
+    fn release_held(&mut self, now: Instant, gave_up: Option<usize>) -> Vec<Out> {
+        let mut out = Vec::new();
+        for t in 0..self.targets.len() {
+            if !self.targets[t].held {
+                continue;
+            }
+            let go = self.proxied_server(t).is_none_or(|st| {
+                let server = &self.targets[st];
+                gave_up == Some(st)
+                    || !server.counted
+                    || matches!(server.state, State::Ready | State::Down)
+            });
+            if go {
+                self.targets[t].held = false;
+                out.push(Out::Event(self.page_event(t, now)));
+            }
+        }
         out
     }
 
@@ -1017,7 +1078,7 @@ impl Board {
     pub(crate) fn addresses(&self) -> Vec<Event> {
         self.targets
             .iter()
-            .filter(|t| t.state == State::Ready && t.kind != Kind::Window)
+            .filter(|t| t.state == State::Ready && t.kind != Kind::Window && !t.held)
             .filter_map(|t| {
                 let url = t.url.clone()?;
                 let (framework, text) = match t.kind {
@@ -1317,20 +1378,21 @@ mod tests {
         assert_eq!(due.len(), 1, "the server is asked: {due:?}");
         assert_eq!(due[0].1, SocketAddr::from(([127, 0, 0, 1], 13000)));
         let server = due[0].0;
-        // The page alone does not make the session ready.
+        // The page alone does not make the session ready. Its line waits
+        // for the server its `/v1` goes to (`0.0.0.0` there is loopback
+        // here): an address shown is one whose calls work.
         b.line(1, "hyve-serge: serving web at http://127.0.0.1:18080/", t0);
         b.line(1, "hyve-serge: /v1/* → http://127.0.0.1:13000", t0);
         let at = t0 + Duration::from_millis(30);
         let (page, _) = b.due(at)[0];
-        assert_eq!(
-            events(&b.answered(page, at)),
-            ["Ok Page ready on http://127.0.0.1:18080/ | /v1 → api · 30 ms"]
-        );
+        assert!(events(&b.answered(page, at)).is_empty());
+        assert!(b.addresses().is_empty(), "`u` does not show it yet");
         let at = t0 + Duration::from_millis(400);
         assert_eq!(
             events(&b.answered(server, at)),
             [
                 "Ok Server running on http://127.0.0.1:13000 | 400 ms",
+                "Ok Page ready on http://127.0.0.1:18080/ | /v1 → api · 400 ms",
                 "READY"
             ]
         );
@@ -1338,6 +1400,49 @@ mod tests {
             socket("[::]:13000"),
             Some(SocketAddr::from((Ipv6Addr::LOCALHOST, 13000)))
         );
+    }
+
+    #[test]
+    fn a_held_page_is_said_when_its_server_will_not_come() {
+        let t0 = Instant::now();
+        for how in ["first build", "orbic's exit line", "the stage's end"] {
+            let mut p = plan(false);
+            p.procs[1].window = false;
+            let mut b = Board::new(&p, t0, true, PathBuf::new(), Vec::new());
+            b.spawned(0, t0);
+            b.spawned(1, t0);
+            b.line(1, "hyve-serge: serving web at http://127.0.0.1:18080/", t0);
+            b.line(1, "hyve-serge: /v1/* → http://127.0.0.1:13000", t0);
+            let at = t0 + Duration::from_millis(30);
+            let page = b
+                .due(at)
+                .into_iter()
+                .find(|(_, a)| a.port() == 18080)
+                .unwrap()
+                .0;
+            assert!(events(&b.answered(page, at)).is_empty(), "{how}: held");
+            let at = t0 + Duration::from_millis(900);
+            let out = match how {
+                "first build" => b.line(
+                    0,
+                    "hyve-orbic: the build of `api` failed; it starts after the next source change",
+                    at,
+                ),
+                "orbic's exit line" => b.line(
+                    0,
+                    "hyve-orbic: `api` exited (exit status: 1); it starts again after the next source change",
+                    at,
+                ),
+                _ => b.exited(0, at),
+            };
+            assert!(
+                events(&out)
+                    .iter()
+                    .any(|e| e == "Ok Page ready on http://127.0.0.1:18080/ | /v1 → api · 900 ms"),
+                "{how}: {:?}",
+                events(&out)
+            );
+        }
     }
 
     #[test]

@@ -13,7 +13,7 @@
 //!   a library member.
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The template names, the default first.
 pub(crate) const TEMPLATES: [&str; 4] = ["fullstack", "serge-app", "orbic-service", "monorepo"];
@@ -518,15 +518,43 @@ pub(crate) fn workspace_dependency(name: &str, folder: &str) -> String {
 /// - When `dir` exists (even empty), each file is written to a temporary
 ///   file beside its target and moved into place; an existing file is
 ///   replaced only with `overwrite`, otherwise that file fails with
-///   `AlreadyExists`. Files written before a failure stay.
+///   `AlreadyExists`. On any error what was written is taken back: new
+///   files and the folders made for them are removed, and replaced files
+///   get their bytes back.
 ///
 /// Files ending in `.sh` are made executable on Unix.
 pub(crate) fn write(dir: &Path, files: &[(String, String)], overwrite: bool) -> io::Result<()> {
     if dir.exists() {
-        for (path, text) in files {
-            write_one(&dir.join(path), text, overwrite)?;
+        // What to put back on a failure: each file written, with the bytes
+        // it had (none when it is new), and each folder made.
+        let mut done: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::new();
+        let mut made: Vec<PathBuf> = Vec::new();
+        let result = files.iter().try_for_each(|(path, text)| {
+            let target = dir.join(path);
+            let mut folder = target.parent().map(Path::to_path_buf);
+            let mut missing = Vec::new();
+            while let Some(f) = folder.filter(|f| !f.exists()) {
+                folder = f.parent().map(Path::to_path_buf);
+                missing.push(f);
+            }
+            made.extend(missing.into_iter().rev());
+            let before = std::fs::read(&target).ok();
+            write_one(&target, text, overwrite)?;
+            done.push((target, before));
+            Ok(())
+        });
+        if result.is_err() {
+            for (target, before) in done.iter().rev() {
+                let _ = match before {
+                    Some(bytes) => std::fs::write(target, bytes),
+                    None => std::fs::remove_file(target),
+                };
+            }
+            for folder in made.iter().rev() {
+                let _ = std::fs::remove_dir(folder);
+            }
         }
-        return Ok(());
+        return result;
     }
     let parent = match dir.parent() {
         Some(p) if !p.as_os_str().is_empty() => p,
@@ -1413,5 +1441,42 @@ mod tests {
         assert_eq!(lowercase_name("MyCo").as_deref(), Some("my-co"));
         assert_eq!(lowercase_name("Match"), None);
         assert_eq!(lowercase_name("notes"), None);
+    }
+
+    /// A write into a folder that is already there takes back what it did
+    /// when a file cannot be written: nothing half-made is left.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_write_into_a_folder_leaves_it_as_it_was() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        std::fs::write(d.join("README.md"), "mine").unwrap();
+        std::fs::create_dir(d.join("src")).unwrap();
+        std::fs::set_permissions(d.join("src"), std::fs::Permissions::from_mode(0o555)).unwrap();
+        let files: Vec<(String, String)> = [
+            ("Cargo.toml", "[package]"),
+            ("README.md", "theirs"),
+            ("docs/a/b.md", "deep"),
+            ("src/main.rs", "fn main() {}"),
+            ("tests/t.rs", ""),
+        ]
+        .iter()
+        .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+        .collect();
+        let err = write(d, &files, true).unwrap_err();
+        std::fs::set_permissions(d.join("src"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied, "{err}");
+        let mut left: Vec<String> = std::fs::read_dir(d)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["README.md", "src"], "new files and folders are gone");
+        assert_eq!(
+            std::fs::read_to_string(d.join("README.md")).unwrap(),
+            "mine"
+        );
+        assert_eq!(std::fs::read_dir(d.join("src")).unwrap().count(), 0);
     }
 }

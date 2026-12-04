@@ -645,7 +645,7 @@ impl Ui {
                     return;
                 }
                 let Some(b) = &mut self.board else { return };
-                b.exited(proc);
+                let released = b.exited(proc, Instant::now());
                 let label = b.label(proc).to_owned();
                 let framework = b.framework(proc);
                 if let Some(key) = self.status_key(&Source::Proc { session, proc }) {
@@ -674,6 +674,7 @@ impl Ui {
                     plain: None,
                 };
                 self.show(vec![Out::Event(e)]);
+                self.show(released);
             }
             Msg::Say { mark, text } => match &mut self.held {
                 Some(held) => held.push((Instant::now(), Held::Said(mark, text))),
@@ -1385,7 +1386,7 @@ impl Ui {
         let rows = [
             ("o", "open the page in the browser"),
             ("u", "show the addresses again"),
-            ("r", "restart everything (reads the workspace again)"),
+            ("r", "restart everything and read the workspace again"),
             ("c", "clear the screen"),
             ("q", "quit"),
             (
@@ -1397,17 +1398,27 @@ impl Ui {
                 "a divider with the time",
             ),
         ];
-        rows.iter()
-            .map(|(k, what)| {
-                let start = format!(
-                    "{}   {}  ",
-                    self.gutter_for("", Hue::Honey),
-                    Style::new().bold().for_stderr().apply_to(k),
-                );
-                let what = truncate(what, room(width, visible(&start)), self.g.ellipsis);
-                format!("{start}{}", dim(what).for_stderr())
-            })
-            .collect()
+        // What a key does is broken at spaces and goes on under itself,
+        // as hyve's own notes do; nothing is cut.
+        let mut out = Vec::new();
+        for (k, what) in rows {
+            let start = format!(
+                "{}   {}  ",
+                self.gutter_for("", Hue::Honey),
+                Style::new().bold().for_stderr().apply_to(k),
+            );
+            let lead = visible(&start);
+            let under = format!(
+                "{}{}",
+                self.gutter_for("", Hue::Honey),
+                " ".repeat(lead.saturating_sub(visible(&self.gutter_for("", Hue::Honey))))
+            );
+            for (i, row) in wrap(what, room(width, lead)).iter().enumerate() {
+                let head = if i == 0 { &start } else { &under };
+                out.push(format!("{head}{}", dim(row).for_stderr()));
+            }
+        }
+        out
     }
 
     /// Says why it ended, and takes the status rows away.
@@ -2346,7 +2357,20 @@ mod tests {
             let ready = ui.ready_line(Duration::from_secs(134), width);
             let closing = ui.closing_line("14m 02s", width);
             fits(&[header.clone(), ready.clone(), closing.clone()], width);
-            fits(&ui.key_rows(width), width);
+            let keys = ui.key_rows(width);
+            fits(&keys, width);
+            // Nothing is cut: every word of what a key does is there.
+            let said = keys
+                .iter()
+                .map(|r| strip_ansi(r))
+                .collect::<Vec<_>>()
+                .join(" ");
+            for word in ["browser", "workspace", "again", "time"] {
+                assert!(
+                    said.split_whitespace().any(|w| w == word),
+                    "{width}: {keys:?}"
+                );
+            }
             assert!(header.contains("dev · notes"), "{header:?}");
             assert!(ready.contains("ready in 2m 14s"), "{ready:?}");
             assert!(closing.contains("stopped · up 14m 02s"), "{closing:?}");

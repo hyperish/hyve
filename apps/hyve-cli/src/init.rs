@@ -1747,6 +1747,8 @@ fn kind(template: &str, platforms: Platforms) -> String {
     match template {
         "orbic-service" => "API server".to_owned(),
         "serge-app" => format!("UI app for {places}"),
+        // `web (web)` says nothing twice; another platform is worth naming.
+        "monorepo" if places == "web" => "monorepo: web, api, shared".to_owned(),
         "monorepo" => format!("monorepo: web ({places}), api, shared"),
         _ => format!("full-stack app for {places}"),
     }
@@ -2249,7 +2251,7 @@ mod tests {
             "UI app for web, desktop, ios, android"
         );
         assert_eq!(kind("orbic-service", web), "API server");
-        assert_eq!(kind("monorepo", web), "monorepo: web (web), api, shared");
+        assert_eq!(kind("monorepo", web), "monorepo: web, api, shared");
         assert_eq!(
             starts("fullstack", web).as_deref(),
             Some("the API server and the page")

@@ -401,7 +401,7 @@ fn init_monorepo_writes_explicit_members() {
     assert!(o.status.success(), "{}", stderr(&o));
     let said = String::from_utf8_lossy(&o.stdout).into_owned();
     assert!(
-        said.contains("Created mono · monorepo: web (web), api, shared"),
+        said.contains("Created mono · monorepo: web, api, shared"),
         "{said}"
     );
     assert!(said.contains("13 files in ./mono"), "{said}");
@@ -613,9 +613,9 @@ fn init_standalone_is_kept_out_of_a_pattern_in_members() {
         assert!(!r.join(folder).join("Cargo.toml").is_file(), "{folder}");
         std::fs::remove_dir_all(r.join(folder)).unwrap();
     }
-    // A write that fails once the new Cargo.toml, a workspace of its own,
-    // is written keeps the exclude, which Cargo then needs to read the
-    // workspace around it.
+    // A write that fails in a folder that is there already takes back what
+    // it wrote, the new Cargo.toml (a workspace of its own) too, so the
+    // exclude goes with it: the workspace around it is as it was.
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -624,6 +624,7 @@ fn init_standalone_is_kept_out_of_a_pattern_in_members() {
         std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o555)).unwrap();
         // Someone who may write anywhere (root) is not stopped this way.
         if std::fs::write(src.join("probe"), "").is_err() {
+            let before = std::fs::read_to_string(r.join("Cargo.toml")).unwrap();
             let o = hyve(
                 &r,
                 &[
@@ -635,11 +636,17 @@ fn init_standalone_is_kept_out_of_a_pattern_in_members() {
                 ],
             );
             assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
-            let root = std::fs::read_to_string(r.join("Cargo.toml")).unwrap();
-            assert!(root.contains("\"crates/u\""), "{root}");
-            assert!(r.join("crates/u/Cargo.toml").is_file());
-            let meta = cargo_metadata(&r);
-            assert!(meta.status.success(), "{}", stderr(&meta));
+            assert_eq!(
+                std::fs::read_to_string(r.join("Cargo.toml")).unwrap(),
+                before
+            );
+            assert!(!r.join("crates/u/Cargo.toml").exists());
+            let mut left: Vec<String> = std::fs::read_dir(r.join("crates/u"))
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            left.sort();
+            assert_eq!(left, ["src"], "only what was there");
         }
         std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
