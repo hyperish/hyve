@@ -52,14 +52,18 @@ mod tests {
 
         let created = client
             .post("/v1/notes")
-            .json(&NewNote { body: "first".into() })
+            .json(&NewNote {
+                body: "first".into(),
+            })
             .send()
             .await;
         assert!(created.status().is_success(), "{}", created.status());
 
         let empty = client
             .post("/v1/notes")
-            .json(&NewNote { body: String::new() })
+            .json(&NewNote {
+                body: String::new(),
+            })
             .send()
             .await;
         assert_eq!(empty.status(), 400);

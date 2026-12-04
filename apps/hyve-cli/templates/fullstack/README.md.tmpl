@@ -43,10 +43,10 @@ yourself are left as they are. `hyve dev --no-install` installs nothing and
 says what is missing. To install them yourself:
 
 ```sh
-cargo install serge-cli --version ={{serge}}
-cargo install orbic-cli --version ={{orbic}}
+cargo install serge-cli --version {{serge}}
+cargo install orbic-cli --version {{orbic}}
 {{#web}}
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version ={{wasm_bindgen}}
+cargo install wasm-bindgen-cli --version {{wasm_bindgen}}
 {{/web}}
 ```

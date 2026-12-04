@@ -65,6 +65,15 @@ trybuild = "1.0.110"
 # Colour, key input and the Windows console for the `hyve` command.
 console = { version = "=0.16.6", default-features = false, features = ["std"] }
 tempfile = "=3.27.0"
+# The `hyve init` / `hyve add` questions: clack's look on `console`, with a
+# hyve theme (docs/02-architecture.md §2.5; docs/04 #10). textwrap is
+# cliclack's; pinned so an unlocked `cargo install hyve` stays on Rust 1.85
+# (0.16.4 needs 1.88 and pulls in icu).
+cliclack = "=0.5.7"
+textwrap = { version = "=0.16.2", default-features = false }
+# `hyve dev`'s Ctrl-C / SIGTERM handling through safe functions; its
+# single-key shortcuts use rustix's termios (docs/04 #11).
+signal-hook = "=0.4.6"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

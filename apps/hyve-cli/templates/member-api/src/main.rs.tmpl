@@ -1,0 +1,80 @@
+//! The {{name}} server in {{project}}. Its routes are under `/v1`; add yours
+//! in [`app`]. `hyve dev` runs it with the workspace's local database; `cargo
+//! run -p {{name}} --features server` uses `[orbic] database_url` in the root
+//! hyve.toml. It listens on `{{addr_env}}`, then `APP_ADDR` (default
+//! `127.0.0.1:{{server_port}}`).
+
+use hyve::prelude::*;
+use orbic::Migrations;
+use orbic::prelude::*;
+
+/// Where it listens: `hyve dev` sets this; a deploy sets it or `APP_ADDR`.
+const ADDR_ENV: &str = "{{addr_env}}";
+
+/// What `GET /v1/health` answers.
+#[model]
+#[derive(Debug, Clone, PartialEq)]
+pub struct Health {
+    pub ok: bool,
+}
+
+async fn health() -> OrbicResult<Health> {
+    Ok(Health { ok: true })
+}
+
+/// The app: every route under `/v1`. It has the workspace's database and a
+/// cache to use in routes.
+fn app(db: Db, cache: Cache) -> OrbicApp {
+    OrbicApp::new()
+        .provide(db)
+        .provide(cache)
+        .mount("/v1", component().get("/health", health))
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The database and migrations/ are the workspace's, next to hyve.toml at
+    // its root, whatever the folder this runs in: a relative `database_url`
+    // is read from there.
+    if let Some(root) = hyve::config::find_root(&std::env::current_dir()?) {
+        std::env::set_current_dir(root)?;
+    }
+    let db = Db::from_config().await?;
+    db.migrate(&Migrations::from_dir(std::path::Path::new("migrations"))?)
+        .await?;
+    #[cfg(feature = "cache-redis")]
+    let cache = Cache::from_env().await?;
+    #[cfg(not(feature = "cache-redis"))]
+    let cache = {
+        let replicas = std::env::var("HYPERISH_ORBIC_REPLICAS").unwrap_or_else(|_| "1".into());
+        if replicas.parse::<u32>()? != 1 || std::env::var_os("HYPERISH_ORBIC_CACHE_URL").is_some() {
+            return Err("build with --features cache-redis for a shared cache".into());
+        }
+        Cache::in_memory()
+    };
+    let addr = std::env::var(ADDR_ENV)
+        .or_else(|_| std::env::var("APP_ADDR"))
+        .unwrap_or_else(|_| "127.0.0.1:{{server_port}}".into());
+    let listener = tokio::net::TcpListener::bind(&addr).await?;
+    let addr = listener.local_addr()?;
+    println!("{} on http://{addr}/v1", env!("CARGO_PKG_NAME"));
+    orbic::serve(app(db, cache), listener, async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+    .await?;
+    Ok(())
+}
+
+/// `hyve test` runs these against the app on an in-memory database.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[hyve::test]
+    async fn health_answers_ok() {
+        let client = TestClient::new(app(Db::in_memory().await, Cache::in_memory()));
+        let response = client.get("/v1/health").send().await;
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.json::<Health>(), Health { ok: true });
+    }
+}

@@ -1,0 +1,11 @@
+//! {{name}}: code the apps in {{project}} share. An app uses it with
+//! `{{name}}.workspace = true` under `[dependencies]` in its `Cargo.toml`.
+
+/// A greeting for `who`.
+///
+/// ```
+/// assert_eq!({{crate}}::greet("hyve"), "Hello, hyve!");
+/// ```
+pub fn greet(who: &str) -> String {
+    format!("Hello, {who}!")
+}

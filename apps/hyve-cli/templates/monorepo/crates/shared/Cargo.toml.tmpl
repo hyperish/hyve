@@ -1,0 +1,14 @@
+[package]
+name = "shared"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+## The `#[server]` bodies and `backend()`. Only apps/api turns it on: the UI's
+## builds keep the call stubs.
+server = ["orbic/server"]
+
+[dependencies]
+hyve.workspace = true
+orbic.workspace = true

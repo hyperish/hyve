@@ -1,0 +1,33 @@
+[package]
+name = "{{name}}"
+{{package_fields}}
+
+[features]
+## The server side: orbic's and this app's routes. `hyve dev`, `hyve test` and
+## `hyve build` turn it on; a plain `cargo build --workspace` leaves it off.
+server = ["orbic/server", "dep:tokio"]
+cache-redis = ["server", "orbic/cache-redis"]
+
+[[bin]]
+name = "{{name}}"
+path = "src/main.rs"
+required-features = ["server"]
+
+[dependencies]
+{{dep hyve}}
+{{dep orbic}}
+{{dep tokio optional}}
+
+[dev-dependencies]
+{{dep hyve test}}
+
+# `hyve dev` builds and runs this server with the workspace's local database,
+# and restarts it when a source changes.
+[package.metadata.orbic.server]
+bin = "{{name}}"
+features = ["server"]
+cache_features = ["cache-redis"]
+
+# Where `hyve dev` serves it: it passes 127.0.0.1:<server-port> as {{addr_env}}.
+[package.metadata.hyve]
+server-port = {{server_port}}
