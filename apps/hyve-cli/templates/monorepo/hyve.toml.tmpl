@@ -1,0 +1,11 @@
+[serge]
+# `hyve dev` forwards each page's `/v1` here (apps/api). It moves this for you
+# when 3000 is taken.
+api_proxy = "http://127.0.0.1:3000/v1"
+
+[orbic]
+# The database engine `sql!` queries are checked against.
+dialect = "sqlite"
+# Where the API servers keep their data under `cargo run`. `hyve dev` gives the
+# workspace one local database instead (HYPERISH_ORBIC_DATABASE_URL wins).
+database_url = "sqlite:{{project}}.sqlite?mode=rwc"

@@ -1,0 +1,45 @@
+//! {{project}}'s notes: the model and the `#[server]` functions that apps/web
+//! calls and apps/api serves.
+
+use hyve::prelude::*;
+use orbic::prelude::*;
+
+#[model]
+#[table("notes")]
+#[derive(Debug, Clone, PartialEq)]
+pub struct Note {
+    #[pk]
+    pub id: Id<Note>,
+    pub body: String,
+}
+
+#[model]
+pub struct NewNote {
+    #[validate(len = 1..=200)]
+    pub body: String,
+}
+
+#[server(GET "/notes")]
+pub async fn list_notes(#[server_ctx] db: Ctx<Db>) -> HyveResult<Vec<Note>> {
+    db.query::<Note>().fetch_all().await
+}
+
+#[server(POST "/notes")]
+pub async fn create_note(#[server_ctx] db: Ctx<Db>, input: Valid<NewNote>) -> HyveResult<Note> {
+    db.insert(Note {
+        id: Id::new(),
+        body: input.into_inner().body,
+    })
+    .await
+}
+
+/// The backend: the `#[server]` functions under `/v1`. The provided cache
+/// remembers `Idempotency-Key` replies of `POST` calls. Only with the
+/// `server` feature, which apps/api turns on.
+#[cfg(feature = "server")]
+pub fn backend(db: Db, cache: Cache) -> OrbicApp {
+    OrbicApp::new()
+        .provide(db)
+        .provide(cache)
+        .mount("/v1", component().handle(list_notes).handle(create_note))
+}

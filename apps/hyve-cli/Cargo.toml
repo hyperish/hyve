@@ -13,10 +13,17 @@ console.workspace = true
 hyve-update.workspace = true
 hyve-core.workspace = true
 hyve-diagnostics.workspace = true
+hyve-parser.workspace = true
 hyve-serde.workspace = true
 # SHA-256 of downloaded tools; already in the graph through hyve-update.
 ring = "=0.17.14"
 tempfile.workspace = true
+cliclack.workspace = true
+textwrap.workspace = true
+signal-hook.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["termios"] }
 
 [lints]
 workspace = true

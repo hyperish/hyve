@@ -1,0 +1,31 @@
+# {{project}}: a hyve monorepo. Apps are in apps/, shared code in crates/.
+[workspace]
+resolver = "3"
+# `hyve add` and `hyve remove` keep this list. It is a list, not a glob: a glob
+# fails on an empty or leftover folder.
+members = [
+    "apps/api",
+    "apps/web",
+    "crates/shared",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# The versions verified with this hyve; `hyve dev` installs tools that match.
+[workspace.dependencies]
+hyve = { version = "={{hyve_lib}}", default-features = false }
+orbic = { version = "={{orbic}}", default-features = false }
+serge = "={{serge}}"
+{{#web}}
+wasm-bindgen = "={{wasm_bindgen}}"
+{{/web}}
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal"] }
+shared = { path = "crates/shared" }
+
+# Dependencies build without debug information: a smaller target/ and faster
+# links, while your own code keeps it. Cargo reads profiles only here.
+[profile.dev.package."*"]
+debug = false

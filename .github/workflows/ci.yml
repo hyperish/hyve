@@ -38,6 +38,13 @@ jobs:
         run: |
           cargo build --locked -p hyve
           python3 apps/hyve-cli/tests/terminal.py target/debug/hyve
+      # `hyve dev`'s screen, keys, job control and exits, with stand-in
+      # stage tools that print the 0.1.2 tools' lines (no Rust project is
+      # built).
+      - name: Drive hyve dev's screen in a terminal
+        run: |
+          python3 apps/hyve-cli/tests/dev_screen.py target/debug/hyve
+          python3 apps/hyve-cli/tests/dev_session.py target/debug/hyve
       - uses: actions/setup-go@v5
         with:
           go-version: stable
@@ -169,7 +176,9 @@ jobs:
           done
 
   # docs/01-dx-and-dsl.md §2, 없는 도구의 설치: on a machine that has Rust and
-  # nothing else, `hyve init` and then `hyve dev` bring up the page.
+  # nothing else, `hyve init` and then `hyve dev` bring up the page. Then
+  # `hyve build`, with the tools `hyve dev` installed, ships each kind of
+  # project `hyve init` makes.
   first-run:
     name: First run from nothing, hyve-serge from ${{ matrix.serge }}
     strategy:
@@ -246,12 +255,16 @@ jobs:
           test ! -e ios && test ! -e src/main.rs
           hyve dev > "$RUNNER_TEMP/dev.log" 2>&1 &
           dev=$!
+          # The page and the server come up on their own: since the tools
+          # install side by side, the page can be first while the server
+          # still compiles. Wait for both, as `hyve ready` does.
           for _ in $(seq 1 600); do
-            if curl --silent --fail --max-time 2 --output /dev/null http://127.0.0.1:8080/; then break; fi
+            if curl --silent --fail --max-time 2 --output /dev/null http://127.0.0.1:8080/ &&
+              curl --silent --fail --max-time 2 --output /dev/null http://127.0.0.1:8080/v1/notes; then break; fi
             if ! kill -0 "$dev" 2>/dev/null; then break; fi
             sleep 5
           done
-          echo "the first run took $(( $(date +%s) - started )) s to serve the page or to stop"
+          echo "the first run took $(( $(date +%s) - started )) s to serve the page and the server, or to stop"
           grep -E '^hyve|Installed package|^error|^  (help|hint)|info: (downloading|installing) component' "$RUNNER_TEMP/dev.log" || true
 
           # hyve installed the framework tools for real, into its own folder.
@@ -275,7 +288,7 @@ jobs:
           # wasm-bindgen was downloaded, not compiled: a fallback to
           # `cargo install` would pass the rest of this job unnoticed.
           test -x "$tools"/wasm-bindgen-cli-*/bin/wasm-bindgen
-          grep -F 'hyve: downloaded wasm-bindgen-cli' "$RUNNER_TEMP/dev.log"
+          grep -E '^hyve: wasm-bindgen-cli [0-9.]+ downloaded' "$RUNNER_TEMP/dev.log"
           if grep -F 'Installing wasm-bindgen-cli' "$RUNNER_TEMP/dev.log"; then
             echo "wasm-bindgen was compiled although it could be downloaded" >&2
             exit 1
@@ -295,6 +308,14 @@ jobs:
             echo "a server outlived hyve dev" >&2
             exit 1
           fi
+      # docs/01-dx-and-dsl.md §2, 풀스택 앱의 프로덕션 빌드: `hyve build`
+      # leaves the page bundle and the server (and the desktop app when it
+      # was chosen). The projects share one target directory.
+      - name: hyve build on each kind of project hyve init makes
+        shell: bash
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/production-target
+        run: python3 hyve/apps/hyve-cli/tests/production_build.py "$(command -v hyve)"
       - name: Show the log when the run failed
         if: failure()
         shell: bash

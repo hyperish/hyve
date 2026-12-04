@@ -1,0 +1,62 @@
+//! The notes screen. The model and the calls come from crates/shared; the
+//! server side of those calls runs in apps/api.
+
+use hyve::prelude::*;
+use serge::prelude::*;
+use shared::{NewNote, Note, create_note, list_notes};
+
+#[component]
+pub fn Notes() -> Element {
+    let notes = signal(Vec::<Note>::new());
+    let draft = signal(String::new());
+    let status = signal(String::from("Loading…"));
+
+    spawn(async move {
+        match list_notes().await {
+            Ok(v) => {
+                status.set(String::new());
+                notes.set(v);
+            }
+            Err(e) => status.set(format!("Could not load the notes: {}", e.message())),
+        }
+    });
+    let save = move || {
+        spawn(async move {
+            match create_note(NewNote {
+                body: draft.get_untracked(),
+            })
+            .await
+            {
+                Ok(note) => {
+                    notes.update(|v| v.push(note));
+                    draft.set(String::new());
+                    status.set(String::new());
+                }
+                Err(e) => status.set(format!("The server refused: {}", e.message())),
+            }
+        })
+    };
+
+    ui! {
+        Card { padding: 16px, gap: 10px,
+            Text { font_size: 20px, font_weight: 700, "{{project}}" }
+            Stack { layout: h_stack, gap: 8px,
+                Input {
+                    grow: 1.0,
+                    value: draft(),
+                    placeholder: "Write a note",
+                    changed(t) => { draft.set(t); },
+                    submitted => { save(); }
+                }
+                Button { text: "Add", clicked => { save(); } }
+            }
+            if !status().is_empty() {
+                Text { "{status()}" }
+            }
+            for note in notes() {
+                key: note.id,
+                Text { "{note.body}" }
+            }
+        }
+    }
+}

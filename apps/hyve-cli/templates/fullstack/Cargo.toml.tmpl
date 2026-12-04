@@ -27,7 +27,7 @@ path = "src/bin/server.rs"
 required-features = ["server"]
 
 [dependencies]
-hyve = { version = "={{hyve}}", default-features = false }
+hyve = { version = "={{hyve_lib}}", default-features = false }
 orbic = { version = "={{orbic}}", default-features = false }
 serge = "={{serge}}"
 
@@ -40,14 +40,21 @@ wasm-bindgen = "={{wasm_bindgen}}"
 tokio = { version = "1", optional = true, features = ["macros", "net", "rt-multi-thread", "signal"] }
 
 [dev-dependencies]
-hyve = { version = "={{hyve}}", default-features = false, features = ["test"] }
+hyve = { version = "={{hyve_lib}}", default-features = false, features = ["test"] }
 
 # What `hyve dev` starts: the page in the browser, the desktop window.
 [package.metadata.serge]
 web = {{web}}
 desktop = {{desktop}}
 {{#web}}
+{{#bin}}
+# `hyve build` runs this executable to list the page's routes.
 export = "{{name}}"
+{{/bin}}
+{{^bin}}
+# `hyve build` ships the page at `/`. To ship more routes, add an executable
+# that runs the app and name it here: `export = "<executable>"`.
+{{/bin}}
 {{/web}}
 {{#desktop}}
 

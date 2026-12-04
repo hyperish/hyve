@@ -139,7 +139,20 @@ impl Fetcher {
     /// `root/bin`, where `cargo install --root <root>` would. The work is
     /// done in a folder next to `root`, which is removed afterwards; a
     /// program appears in `bin/` whole or not at all.
+    #[cfg(all(test, unix))]
     pub(crate) fn install(&self, archive: &Archive, root: &Path) -> Result<(), String> {
+        self.install_until(archive, root, &|| false)
+    }
+
+    /// [`Fetcher::install`], stopped when `stop` says so (asked every 50 ms
+    /// while `curl` runs): `hyve dev` downloads next to its installs, and
+    /// `q` or Ctrl-C must not wait for a slow download.
+    pub(crate) fn install_until(
+        &self,
+        archive: &Archive,
+        root: &Path,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<(), String> {
         let parent = root
             .parent()
             .ok_or_else(|| format!("{} has no parent", root.display()))?;
@@ -147,14 +160,20 @@ impl Fetcher {
         let work = parent.join(format!(".{name}.download-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&work);
         std::fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
-        let done = self.unpack_into(archive, &work, root);
+        let done = self.unpack_into(archive, &work, root, stop);
         let _ = std::fs::remove_dir_all(&work);
         done
     }
 
-    fn unpack_into(&self, archive: &Archive, work: &Path, root: &Path) -> Result<(), String> {
+    fn unpack_into(
+        &self,
+        archive: &Archive,
+        work: &Path,
+        root: &Path,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<(), String> {
         let file = work.join("archive.tar.gz");
-        let out = Command::new(&self.curl)
+        let mut curl = Command::new(&self.curl)
             .args(["--fail", "--silent", "--show-error", "--location"])
             .args(["--proto", "=https", "--proto-redir", "=https"])
             .args([
@@ -169,10 +188,30 @@ impl Fetcher {
             .arg(&file)
             .arg(&archive.url)
             .stdin(Stdio::null())
-            .output()
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
             .map_err(|e| format!("could not run curl: {e}"))?;
-        if !out.status.success() {
-            let why = String::from_utf8_lossy(&out.stderr);
+        // `--silent` leaves only errors and retry notices on stderr, a few
+        // lines, so the pipe cannot fill before curl ends.
+        let status = loop {
+            match curl.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if stop() => {
+                    let _ = curl.kill();
+                    let _ = curl.wait();
+                    return Err("stopped".into());
+                }
+                Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+                Err(e) => return Err(format!("could not wait for curl: {e}")),
+            }
+        };
+        if !status.success() {
+            let mut stderr = Vec::new();
+            if let Some(mut pipe) = curl.stderr.take() {
+                let _ = std::io::Read::read_to_end(&mut pipe, &mut stderr);
+            }
+            let why = String::from_utf8_lossy(&stderr);
             return Err(format!(
                 "downloading {} failed: {}",
                 archive.url,

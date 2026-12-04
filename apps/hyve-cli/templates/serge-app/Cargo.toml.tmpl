@@ -12,7 +12,7 @@ crate-type = ["cdylib", "rlib"]
 
 {{/cdylib}}
 [dependencies]
-hyve = { version = "={{hyve}}", default-features = false }
+hyve = { version = "={{hyve_lib}}", default-features = false }
 serge = "={{serge}}"
 
 {{#web}}
@@ -25,7 +25,14 @@ wasm-bindgen = "={{wasm_bindgen}}"
 web = {{web}}
 desktop = {{desktop}}
 {{#web}}
+{{#bin}}
+# `hyve build` runs this executable to list the page's routes.
 export = "{{name}}"
+{{/bin}}
+{{^bin}}
+# `hyve build` ships the page at `/`. To ship more routes, add an executable
+# that runs the app and name it here: `export = "<executable>"`.
+{{/bin}}
 {{/web}}
 {{#desktop}}
 

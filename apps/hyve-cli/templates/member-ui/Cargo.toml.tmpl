@@ -1,0 +1,61 @@
+[package]
+name = "{{name}}"
+{{package_fields}}
+
+{{#cdylib}}
+# The browser and Android load the library, so it is also built as one they
+# can load.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+{{/cdylib}}
+[dependencies]
+{{dep hyve}}
+{{dep serge}}
+
+{{#web}}
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+{{dep wasm-bindgen}}
+
+{{/web}}
+# What `hyve dev` starts: the page in the browser, the desktop window.
+[package.metadata.serge]
+web = {{web}}
+desktop = {{desktop}}
+{{#bin}}
+export = "{{name}}"
+{{/bin}}
+
+# Where `hyve dev` serves the page (it passes --port).
+[package.metadata.hyve]
+dev-port = {{dev_port}}
+{{#api_server}}
+# The API server this app's `/v1` reaches under `hyve dev`.
+api-server = "{{api_server}}"
+{{/api_server}}
+{{#desktop}}
+
+[package.metadata.packager]
+identifier = "org.example.{{bundle_name}}"
+binaries = [{ path = "{{name}}", main = true }]
+{{/desktop}}
+{{#android}}
+
+[package.metadata.android]
+package = "org.example.{{bundle_crate}}"
+build_targets = ["aarch64-linux-android"]
+
+[package.metadata.android.sdk]
+min_sdk_version = 26
+target_sdk_version = 35
+
+[package.metadata.android.application]
+label = "{{name}}"
+{{/android}}
+{{#ios}}
+
+[package.metadata.ios]
+project = "ios/App.xcodeproj"
+scheme = "App"
+export_options = "ios/ExportOptions.plist"
+{{/ios}}

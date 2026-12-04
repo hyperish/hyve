@@ -1,0 +1,11 @@
+//! The app's own executable (the desktop window; on iOS, the app).
+
+use serge::prelude::*;
+
+// `::` names the library: serge's prelude has names (`web`, …) that would
+// shadow a crate of the same name.
+use ::{{crate}}::app;
+
+fn main() {
+    app().run();
+}

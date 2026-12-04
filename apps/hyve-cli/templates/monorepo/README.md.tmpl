@@ -1,0 +1,59 @@
+# {{project}}
+
+A hyve monorepo made by `hyve init`: a serge UI, the orbic API server it
+calls, and the code they share.
+
+| Folder | What | Under `hyve dev` |
+|---|---|---|
+| `apps/web` | the UI ({{platforms}}), serge | {{web_url}} |
+| `apps/api` | the API server, orbic | http://127.0.0.1:3000/v1 |
+| `crates/shared` | the notes model and the `#[server]` functions both use | |
+
+```sh
+hyve dev               # the API and the UI, rebuilt and reloaded when you save
+hyve test              # the API's tests on an in-memory database
+hyve build             # the optimized build
+hyve add ui admin      # another UI app in apps/admin
+hyve add api billing   # another API server in apps/billing
+hyve add lib common    # a library in crates/common
+hyve remove admin      # takes an app out again
+cargo run -p api --features server   # the API server alone
+```
+
+One database serves the workspace: `migrations/` and `hyve.toml` sit at the
+root, and `.sql` files in `migrations/` are applied in name order. Each app
+says where `hyve dev` serves it in `[package.metadata.hyve]` (`dev-port`,
+`server-port`) in its own `Cargo.toml`.
+{{#ios}}
+
+`hyve build --format ios-sim` builds the app for the iOS simulator with the
+Xcode project in `apps/web/ios/`. It needs a Mac with Xcode.
+{{/ios}}
+{{#android}}
+
+`hyve build --format apk` builds the Android package. It needs the Android
+SDK and NDK.
+{{/android}}
+
+## Tools
+
+The first `hyve dev` installs the tools it lacks, once. `serge-cli` and
+`orbic-cli` are compiled from source, which takes a minute or more.
+{{#web}}
+`wasm-bindgen` is downloaded already built from its GitHub release when
+`hyve` carries that archive's SHA-256 for your machine, and compiled
+otherwise.
+{{/web}}
+They go into `hyve-tools` in Cargo's home (`~/.cargo`), not onto your
+`PATH`, and tools you installed yourself are left as they are.
+`hyve dev --no-install` installs nothing and says what is missing. To
+install them yourself:
+
+```sh
+cargo install serge-cli --version {{serge}}
+cargo install orbic-cli --version {{orbic}}
+{{#web}}
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version {{wasm_bindgen}}
+{{/web}}
+```
