@@ -473,6 +473,17 @@ impl Workspace {
     /// Runs `stage` in every framework tool that provides it (orbic, then
     /// serge); returns how many ran it.
     pub(crate) fn run_stages(&self, stage: &str, args: &[&str]) -> Result<usize, Fail> {
+        self.run_stages_with(stage, args, &[])
+    }
+
+    /// [`Workspace::run_stages`], with `env` added to each tool's
+    /// environment.
+    pub(crate) fn run_stages_with(
+        &self,
+        stage: &str,
+        args: &[&str],
+        env: &[(&str, String)],
+    ) -> Result<usize, Fail> {
         let tools = self.tools_for(stage)?;
         for tool in &tools {
             let exe = &tool.name;
@@ -480,6 +491,7 @@ impl Workspace {
                 .stage(tool, false)
                 .arg(stage)
                 .args(args)
+                .envs(env.iter().map(|(k, v)| (*k, v.as_str())))
                 .status()
                 .map_err(|e| Fail::Failed(format!("`{exe}` could not be run: {e}"), None))?;
             if !status.success() {

@@ -2109,6 +2109,107 @@ fn framework_workspace(orbic: &str, serge: Option<&str>) -> PathBuf {
     )
 }
 
+/// docs/01-dx-and-dsl.md §2, "페이지 크기": a release `hyve build` gives the
+/// framework stages flags that make the page's wasm small, and only there;
+/// the project's own choices and flags win.
+#[cfg(unix)]
+#[test]
+fn a_release_build_gives_the_page_its_size_flags() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = framework_workspace("0.1.0", Some("0.2.0"));
+    let bin = d.join("bin");
+    fake_tool(&bin, "orbic", "0.1.0", &["codegen"], 0);
+    std::fs::write(
+        bin.join("hyve-serge"),
+        "#!/bin/sh\nif [ \"$1\" = stages ]; then printf '%s\\n' 0.2.0 build; exit 0; fi\n\
+         echo \"serge $* | $CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS\" >> \"$HYVE_FAKE_LOG\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        bin.join("hyve-serge"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    let build = |args: &[&str], vars: &[(&str, &str)]| {
+        let log = d.join("stages.log");
+        let _ = std::fs::remove_file(&log);
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_hyve"));
+        cmd.args(args)
+            .current_dir(&d)
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    bin.display(),
+                    std::env::var("PATH").unwrap_or_default()
+                ),
+            )
+            .env("HYVE_FAKE_LOG", &log)
+            .env("CARGO_TARGET_DIR", d.join("target"))
+            .env("CARGO_NET_OFFLINE", "true")
+            // The machine's own Cargo configuration plays no part.
+            .env("CARGO_HOME", d.join("cargo-home"))
+            .env_remove("RUSTFLAGS")
+            .env_remove("CARGO_ENCODED_RUSTFLAGS")
+            .env_remove("CARGO_BUILD_RUSTFLAGS")
+            .env_remove("CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS");
+        for (k, v) in vars {
+            cmd.env(k, v);
+        }
+        let o = cmd.output().unwrap();
+        assert!(o.status.success(), "{}", stderr(&o));
+        std::fs::read_to_string(&log).unwrap_or_default()
+    };
+    let all = "-C opt-level=z -C codegen-units=1 -C strip=symbols";
+    assert_eq!(
+        build(&["build"], &[]),
+        format!("orbic codegen\nserge build | {all}\n")
+    );
+    assert_eq!(
+        build(&["build", "--debug"], &[]),
+        "orbic codegen\nserge build --debug | \n",
+        "a debug page is not touched"
+    );
+    assert_eq!(
+        build(&["build"], &[("RUSTFLAGS", "-C target-cpu=mvp")]),
+        "orbic codegen\nserge build | \n",
+        "RUSTFLAGS would hide them"
+    );
+    assert_eq!(
+        build(
+            &["build"],
+            &[(
+                "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS",
+                "--cfg mine"
+            )]
+        ),
+        format!("orbic codegen\nserge build | {all} --cfg mine\n"),
+        "the caller's own target flags come last, so they win"
+    );
+    let manifest = std::fs::read_to_string(d.join("Cargo.toml")).unwrap();
+    std::fs::write(
+        d.join("Cargo.toml"),
+        format!("{manifest}\n[profile.release]\nopt-level = 3\n"),
+    )
+    .unwrap();
+    assert_eq!(
+        build(&["build"], &[]),
+        "orbic codegen\nserge build | -C codegen-units=1 -C strip=symbols\n",
+        "the project's own choice wins"
+    );
+    std::fs::create_dir_all(d.join(".cargo")).unwrap();
+    std::fs::write(
+        d.join(".cargo/config.toml"),
+        "[build]\nrustflags = [\"--cfg\", \"mine\"]\n",
+    )
+    .unwrap();
+    assert_eq!(
+        build(&["build"], &[]),
+        "orbic codegen\nserge build | \n",
+        "build.rustflags would be dropped"
+    );
+}
+
 /// A stand-in `hyve-<framework>` that reports `version` and `stages` and
 /// logs each stage it runs to `log`.
 #[cfg(unix)]
