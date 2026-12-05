@@ -40,11 +40,12 @@ the platform sections of `Cargo.toml`, `src/main.rs`, and `ios/`.
 
 {{#runs}}
 The first `hyve dev` installs the tools it lacks, once. `serge-cli` is
-downloaded already built from its GitHub release when `hyve` carries that
-archive's SHA-256 for your machine, and compiled from source otherwise,
-which takes a minute or so.
+downloaded already built from its GitHub release when there is an archive
+for your machine whose checksum the hyperish release key signed, and
+compiled from source otherwise, which takes a minute or so.
 {{#web}}
-`wasm-bindgen` is downloaded the same way, from its own GitHub release.
+`wasm-bindgen` is downloaded from its own GitHub release when `hyve`
+carries that archive's SHA-256 for your machine.
 {{/web}}
 They go into `hyve-tools` in Cargo's home (`~/.cargo`), not onto your
 `PATH`, and tools you installed yourself are left as they are.

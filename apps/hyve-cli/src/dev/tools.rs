@@ -229,8 +229,9 @@ pub(crate) fn find(
 
 /// Installs `<framework>-cli` at exactly `version` into `root`, in the
 /// background. Only `hyve dev` does this, and not with `--no-install`.
-/// When `hyve` carries the SHA-256 of the tool's archive for this machine
-/// ([`prebuilt`], decision record #7) it is downloaded first; otherwise,
+/// When its publisher releases an archive for this machine that `hyve` can
+/// check (a `SHA256SUMS` signed with the hyperish release key, from 0.1.4
+/// on: [`prebuilt`], decision record #7) it is downloaded first; otherwise,
 /// or when that fails, it is compiled from crates.io.
 fn install_job(
     ws: &Workspace,
@@ -431,14 +432,15 @@ fn start_install(ws_root: &Path, tell: Tell, install: Install) -> Job {
                             (tell.say)(
                                 Mark::Info,
                                 &format!(
-                                    "{job_name} downloaded in {:.1}s; its SHA-256 matched",
-                                    started.elapsed().as_secs_f64()
+                                    "{job_name} downloaded in {:.1}s; {}",
+                                    started.elapsed().as_secs_f64(),
+                                    archive.checked()
                                 ),
                             );
                         }
                         (tell.done)(
                             &job_name,
-                            &format!("{job_name} downloaded · SHA-256 matched"),
+                            &format!("{job_name} downloaded · {}", archive.checked()),
                             started.elapsed(),
                         );
                         return Ok(tool(stages));
@@ -623,14 +625,15 @@ pub(crate) fn wasm_bindgen(ws: &Workspace, screen: &Screen) -> Option<Job> {
                 say(
                     Mark::Info,
                     &format!(
-                        "{job_name} downloaded in {:.1}s; its SHA-256 matched",
-                        started.elapsed().as_secs_f64()
+                        "{job_name} downloaded in {:.1}s; {}",
+                        started.elapsed().as_secs_f64(),
+                        archive.checked()
                     ),
                 );
             }
             done(
                 &job_name,
-                &format!("{job_name} downloaded · SHA-256 matched"),
+                &format!("{job_name} downloaded · {}", archive.checked()),
                 started.elapsed(),
             );
             return Ok(None);
@@ -866,7 +869,7 @@ mod tests {
         );
         let secs = downloaded
             .strip_prefix("Info orbic-cli 1.0 downloaded in ")
-            .and_then(|l| l.strip_suffix("s; its SHA-256 matched"));
+            .and_then(|l| l.strip_suffix("s; SHA-256 matched"));
         assert!(
             secs.is_some_and(|s| s.parse::<f64>().is_ok()
                 && s.split_once('.')

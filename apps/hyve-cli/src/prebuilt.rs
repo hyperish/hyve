@@ -2,10 +2,13 @@
 //! with `cargo install` (`docs/01-dx-and-dsl.md` §2, 없는 도구의 설치).
 //!
 //! A tool is downloaded only when its publisher releases an archive of that
-//! version for this machine and `hyve` carries the archive's SHA-256 below.
-//! The archive is checked before anything in it is unpacked. Anything else
-//! (no archive for this machine, no `curl` or `tar`, no network, another
-//! checksum) leaves the tool to `cargo install`, as before.
+//! version for this machine and `hyve` can check it: `wasm-bindgen-cli` by
+//! a SHA-256 `hyve` carries ([`ARCHIVES`]), the frameworks' own tools by the
+//! release's `SHA256SUMS`, signed with the hyperish release key
+//! ([`HYPERISH_KEYS`]). The archive is checked before anything in it is
+//! unpacked. Anything else (no archive for this machine, no `curl` or `tar`,
+//! no network, another checksum, a missing or wrong signature) leaves the
+//! tool to `cargo install`, as before.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -19,6 +22,24 @@ struct Publisher {
     folder: &'static str,
     /// The programs `cargo install` would put in `bin/`, without `.exe`.
     programs: &'static [&'static str],
+    /// How `hyve` checks an archive of it.
+    trust: Trust,
+}
+
+/// How `hyve` checks a publisher's archives.
+enum Trust {
+    /// Only the archives in [`ARCHIVES`], by their SHA-256.
+    Table,
+    /// From version `since` on (a plain `major.minor.patch`; pre-releases
+    /// have no archives), any archive that the release's `SHA256SUMS`
+    /// lists, once that list's signature checks out against one of
+    /// [`HYPERISH_KEYS`]. `sums` is the list's address, filled in like the
+    /// archive's; the signature is at `<sums>.sig`, the 64-byte Ed25519
+    /// signature (RFC 8032) of the list's bytes.
+    Signed {
+        sums: &'static str,
+        since: (u64, u64, u64),
+    },
 }
 
 const PUBLISHERS: &[Publisher] = &[
@@ -27,36 +48,52 @@ const PUBLISHERS: &[Publisher] = &[
         url: "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/{version}/wasm-bindgen-{version}-{target}.tar.gz",
         folder: "wasm-bindgen-{version}-{target}",
         programs: &["wasm-bindgen", "wasm-bindgen-test-runner", "wasm2es6js"],
+        trust: Trust::Table,
     },
-    // The frameworks' tools, from the binaries workflow of each repository:
-    // a gzip tar for every target of `here` (Windows too), one folder
-    // holding the program and LICENSE, and a `SHA256SUMS` beside them, all
-    // assets of the GitHub release `v<version>`.
+    // The frameworks' tools, from the binaries workflow of each repository
+    // (0.1.4 is the first release it builds): a gzip tar for every target of
+    // `here` (Windows too), one folder holding the program and LICENSE, and
+    // a signed `SHA256SUMS` beside them, all assets of the GitHub release
+    // `v<version>`.
     Publisher {
         package: "orbic-cli",
         url: "https://github.com/hyperish/orbic/releases/download/v{version}/orbic-cli-{version}-{target}.tar.gz",
         folder: "orbic-cli-{version}-{target}",
         programs: &["hyve-orbic"],
+        trust: Trust::Signed {
+            sums: "https://github.com/hyperish/orbic/releases/download/v{version}/SHA256SUMS",
+            since: (0, 1, 4),
+        },
     },
     Publisher {
         package: "serge-cli",
         url: "https://github.com/hyperish/serge/releases/download/v{version}/serge-cli-{version}-{target}.tar.gz",
         folder: "serge-cli-{version}-{target}",
         programs: &["hyve-serge"],
+        trust: Trust::Signed {
+            sums: "https://github.com/hyperish/serge/releases/download/v{version}/SHA256SUMS",
+            since: (0, 1, 4),
+        },
     },
 ];
 
-/// `(package, version, target, SHA-256 of the archive)`. Each was
-/// downloaded and hashed when it was added, and matched the publisher's
-/// own `.sha256sum` (2026-12-03). The `wasm-bindgen-cli` entries are for the
-/// version the templates pin ([`crate::templates::WASM_BINDGEN`]).
-///
-/// `orbic-cli` and `serge-cli` have none yet, so they are compiled. Their
-/// entries are filled at release time from the `SHA256SUMS` of their
-/// repositories' binaries workflow: `orbic` and `serge` depend on `hyve
-/// =<version>`, so `hyve` is published first, and the binaries are built
-/// from the release PRs' heads before it. The very same files (not a
-/// rebuild) are attached to the `v<version>` releases after tagging.
+/// The public halves (raw 32 bytes, in hex) of the Ed25519 keys whose
+/// signature on a release's `SHA256SUMS` lets `hyve` download the
+/// frameworks' tools. The binaries workflow of `orbic` and `serge` signs
+/// with the private half, which exists only in the GitHub secret
+/// `HYVE_TOOLS_SIGNING_KEY` of both repositories (made 2026-12-05, with no
+/// other copy; decision record #7). A new key goes in here, beside the old
+/// one, before releases are signed with it, and a leaked one comes out.
+/// With none, the tools are compiled.
+const HYPERISH_KEYS: &[&str] =
+    &["8ff7e5818d2b01b5b80601cbdf35499736c8d41974454b9ead55f4a33a6fa308"];
+
+/// `(package, version, target, SHA-256 of the archive)`, for the
+/// publishers checked by [`Trust::Table`]. Each was downloaded and hashed
+/// when it was added, and matched the publisher's own `.sha256sum`
+/// (2026-12-03). The `wasm-bindgen-cli` entries are for the version the
+/// templates pin ([`crate::templates::WASM_BINDGEN`]). `orbic-cli` and
+/// `serge-cli` have none: their releases are signed ([`Trust::Signed`]).
 const ARCHIVES: &[(&str, &str, &str, &str)] = &[
     (
         "wasm-bindgen-cli",
@@ -103,46 +140,116 @@ fn here() -> Option<&'static str> {
     }
 }
 
-/// An archive `hyve` may download: where from, its checksum, and what to
-/// take out of it.
+/// An archive `hyve` may download: where from, how it is checked, and
+/// what to take out of it.
 pub(crate) struct Archive {
     pub(crate) target: &'static str,
     url: String,
-    sha256: &'static str,
+    check: Check,
     folder: String,
     programs: &'static [&'static str],
 }
 
-/// The archive of `package` at `version` for this machine, if `hyve`
-/// carries its checksum.
-pub(crate) fn archive(package: &str, version: &str) -> Option<Archive> {
-    let target = here()?;
-    let &(_, _, _, sha256) = ARCHIVES
-        .iter()
-        .find(|(p, v, t, _)| *p == package && *v == version && *t == target)?;
-    published(package, version, target, sha256)
+/// How a downloaded archive is checked before anything in it is unpacked.
+enum Check {
+    /// Its SHA-256 is this ([`Trust::Table`]).
+    Sha256(&'static str),
+    /// The list at `sums`, signed by one of `keys` (`<sums>.sig`), gives
+    /// its SHA-256 on the one line for `file`, the archive's file name
+    /// ([`Trust::Signed`]).
+    Signed {
+        sums: String,
+        file: String,
+        keys: &'static [&'static str],
+    },
 }
 
-/// The archive `package`'s publisher releases of `version` for `target`,
-/// whose SHA-256 is `sha256`.
-fn published(
-    package: &str,
-    version: &str,
-    target: &'static str,
-    sha256: &'static str,
-) -> Option<Archive> {
+/// The archive of `package` at `version` for this machine, if its
+/// publisher releases one `hyve` can check.
+pub(crate) fn archive(package: &str, version: &str) -> Option<Archive> {
+    let target = here()?;
     let publisher = PUBLISHERS.iter().find(|p| p.package == package)?;
-    let fill = |s: &str| s.replace("{version}", version).replace("{target}", target);
-    Some(Archive {
-        target,
-        url: fill(publisher.url),
-        sha256,
-        folder: fill(publisher.folder),
-        programs: publisher.programs,
+    let check = match publisher.trust {
+        Trust::Table => {
+            let &(_, _, _, sha256) = ARCHIVES
+                .iter()
+                .find(|(p, v, t, _)| *p == package && *v == version && *t == target)?;
+            Check::Sha256(sha256)
+        }
+        Trust::Signed { .. } => signed(publisher, version, target, HYPERISH_KEYS)?,
+    };
+    Some(publisher.archive(version, target, check))
+}
+
+/// The check of `publisher`'s archive of `version` for `target` against
+/// its release's signed `SHA256SUMS`: none when `keys` is empty, the
+/// publisher's archives are not signed, or `version` is not a plain version
+/// from its first signed release on.
+fn signed(
+    publisher: &Publisher,
+    version: &str,
+    target: &str,
+    keys: &'static [&'static str],
+) -> Option<Check> {
+    let Trust::Signed { sums, since } = publisher.trust else {
+        return None;
+    };
+    if keys.is_empty() || plain_version(version)? < since {
+        return None;
+    }
+    let url = publisher.fill(publisher.url, version, target);
+    Some(Check::Signed {
+        sums: publisher.fill(sums, version, target),
+        file: url.rsplit('/').next()?.to_owned(),
+        keys,
     })
 }
 
+/// `(major, minor, patch)` of a version that has nothing else (no
+/// pre-release or build part).
+fn plain_version(version: &str) -> Option<(u64, u64, u64)> {
+    let mut parts = [0u64; 3];
+    let mut fields = version.split('.');
+    for part in &mut parts {
+        let field = fields.next()?;
+        if field.is_empty() || !field.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        *part = field.parse().ok()?;
+    }
+    fields
+        .next()
+        .is_none()
+        .then_some((parts[0], parts[1], parts[2]))
+}
+
+impl Publisher {
+    fn fill(&self, s: &str, version: &str, target: &str) -> String {
+        s.replace("{version}", version).replace("{target}", target)
+    }
+
+    /// Its archive of `version` for `target`, checked by `check`.
+    fn archive(&self, version: &str, target: &'static str, check: Check) -> Archive {
+        Archive {
+            target,
+            url: self.fill(self.url, version, target),
+            check,
+            folder: self.fill(self.folder, version, target),
+            programs: self.programs,
+        }
+    }
+}
+
 impl Archive {
+    /// What its check found once it passed, for the screen: `SHA-256
+    /// matched` or `signature verified`.
+    pub(crate) fn checked(&self) -> &'static str {
+        match self.check {
+            Check::Sha256(_) => "SHA-256 matched",
+            Check::Signed { .. } => "signature verified",
+        }
+    }
+
     /// Takes this archive's programs out of `root/bin` again, so that a
     /// `cargo install --root <root>` after it does not refuse to replace
     /// programs it did not install.
@@ -209,6 +316,15 @@ impl Fetcher {
         stop: &dyn Fn() -> bool,
     ) -> Result<(), String> {
         let file = work.join("archive.tar.gz");
+        let (sums, signature) = (work.join("SHA256SUMS"), work.join("SHA256SUMS.sig"));
+        // What to download, in order: a signed archive's signature and list
+        // first (small, and their absence ends the run before the archive).
+        let mut fetch: Vec<(String, &Path)> = Vec::new();
+        if let Check::Signed { sums: url, .. } = &archive.check {
+            fetch.push((format!("{url}.sig"), signature.as_path()));
+            fetch.push((url.clone(), sums.as_path()));
+        }
+        fetch.push((archive.url.clone(), file.as_path()));
         // A download that stays under 1 KB/s for 15 seconds ends (curl's
         // exit 28, a timeout) and falls back to `cargo install`; one that
         // stalls from the start ends 15 seconds after it connected (the
@@ -218,26 +334,36 @@ impl Fetcher {
         // that used its whole 10 seconds, is not (each retry would cost that
         // wait again; with `--max-time` alone, which counts each attempt, one
         // download could cost 3 × 300).
-        let mut curl = own_group(&mut Command::new(&self.curl))
-            .args(["--fail", "--silent", "--show-error", "--location"])
-            .args(["--proto", "=https", "--proto-redir", "=https"])
-            .args([
-                "--connect-timeout",
-                "10",
-                "--max-time",
-                "300",
-                "--speed-limit",
-                "1024",
-                "--speed-time",
-                "15",
-                "--retry",
-                "2",
-                "--retry-max-time",
-                "10",
-            ])
-            .arg("--output")
-            .arg(&file)
-            .arg(&archive.url)
+        // `--fail-early`: with several addresses, curl otherwise goes on
+        // after a failed one and exits with the last one's status.
+        let mut command = Command::new(&self.curl);
+        let curl = own_group(&mut command);
+        curl.args([
+            "--fail",
+            "--fail-early",
+            "--silent",
+            "--show-error",
+            "--location",
+        ])
+        .args(["--proto", "=https", "--proto-redir", "=https"])
+        .args([
+            "--connect-timeout",
+            "10",
+            "--max-time",
+            "300",
+            "--speed-limit",
+            "1024",
+            "--speed-time",
+            "15",
+            "--retry",
+            "2",
+            "--retry-max-time",
+            "10",
+        ]);
+        for (url, path) in &fetch {
+            curl.arg("--output").arg(path).arg(url);
+        }
+        let mut curl = curl
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -263,19 +389,38 @@ impl Fetcher {
                 let _ = std::io::Read::read_to_end(&mut pipe, &mut stderr);
             }
             let why = String::from_utf8_lossy(&stderr);
+            let what = match &archive.check {
+                Check::Sha256(_) => archive.url.clone(),
+                Check::Signed { .. } => format!("{} or its signed SHA256SUMS", archive.url),
+            };
             return Err(format!(
-                "downloading {} failed: {}",
-                archive.url,
+                "downloading {what} failed: {}",
                 why.trim().lines().last().unwrap_or("curl failed")
             ));
         }
         let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         let got = sha256_hex(&bytes);
-        if got != archive.sha256 {
-            return Err(format!(
-                "{} has SHA-256 {got}, not the {} hyve expects",
-                archive.url, archive.sha256
-            ));
+        match &archive.check {
+            Check::Sha256(want) if got != *want => {
+                return Err(format!(
+                    "{} has SHA-256 {got}, not the {want} hyve expects",
+                    archive.url
+                ));
+            }
+            Check::Sha256(_) => {}
+            Check::Signed {
+                sums: url,
+                file: name,
+                keys,
+            } => {
+                let want = signed_sha256(&sums, &signature, url, name, keys)?;
+                if got != want {
+                    return Err(format!(
+                        "{} has SHA-256 {got}, not the {want} its signed SHA256SUMS lists",
+                        archive.url
+                    ));
+                }
+            }
         }
         let unpacked = work.join("unpacked");
         std::fs::create_dir_all(&unpacked).map_err(|e| format!("{}: {e}", unpacked.display()))?;
@@ -337,6 +482,91 @@ pub(crate) fn own_group(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
+/// The SHA-256 that the list at `sums` gives for the file `name`, once the
+/// list's signature at `signature` checks out against one of `keys`. `url`
+/// is the list's address, for the reasons.
+fn signed_sha256(
+    sums: &Path,
+    signature: &Path,
+    url: &str,
+    name: &str,
+    keys: &[&str],
+) -> Result<String, String> {
+    /// A list of five archives is under 500 bytes.
+    const MAX_SUMS: u64 = 64 * 1024;
+    let size = |path: &Path| {
+        std::fs::metadata(path)
+            .map(|m| m.len())
+            .map_err(|e| format!("{}: {e}", path.display()))
+    };
+    if size(signature)? != 64 {
+        return Err(format!("{url}.sig is not a 64-byte Ed25519 signature"));
+    }
+    if size(sums)? > MAX_SUMS {
+        return Err(format!("{url} is larger than {MAX_SUMS} bytes"));
+    }
+    let read = |path: &Path| std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()));
+    let (list, signature) = (read(sums)?, read(signature)?);
+    if !verified(keys, &list, &signature) {
+        return Err(format!("{url} is not signed by the hyperish release key"));
+    }
+    listed_sha256(&list, name).map_err(|why| format!("{url} {why}"))
+}
+
+/// Whether `signature` is the Ed25519 signature of `message` by one of
+/// `keys` (public halves, hex).
+fn verified(keys: &[&str], message: &[u8], signature: &[u8]) -> bool {
+    use ring::signature::{ED25519, UnparsedPublicKey};
+    keys.iter().filter_map(|key| unhex(key)).any(|key| {
+        UnparsedPublicKey::new(&ED25519, key)
+            .verify(message, signature)
+            .is_ok()
+    })
+}
+
+/// The SHA-256 a `SHA256SUMS` list gives for the file `name`. Every line is
+/// `<lower-case hex SHA-256>  <file name>` (what `sha256sum` writes), ending
+/// in a new line, and `name` is on exactly one.
+fn listed_sha256(list: &[u8], name: &str) -> Result<String, String> {
+    let text = std::str::from_utf8(list).map_err(|_| "is not text".to_owned())?;
+    let lines = text
+        .strip_suffix('\n')
+        .ok_or_else(|| "does not end in a new line".to_owned())?;
+    let mut found = Vec::new();
+    for (n, line) in lines.split('\n').enumerate() {
+        let entry = line.split_once("  ").filter(|(sha256, file)| {
+            sha256.len() == 64
+                && sha256
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                && !file.is_empty()
+                && !file.contains(|c: char| c.is_whitespace() || c.is_control())
+        });
+        let Some((sha256, file)) = entry else {
+            return Err(format!("has a malformed line {}", n + 1));
+        };
+        if file == name {
+            found.push(sha256);
+        }
+    }
+    match found[..] {
+        [sha256] => Ok(sha256.to_owned()),
+        [] => Err(format!("does not list {name}")),
+        _ => Err(format!("lists {name} {} times", found.len())),
+    }
+}
+
+/// The bytes of a hex string, two digits each.
+fn unhex(hex: &str) -> Option<Vec<u8>> {
+    if hex.len() % 2 != 0 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).ok())
+        .collect()
+}
+
 fn sha256_hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
     let digest = ring::digest::digest(&ring::digest::SHA256, bytes);
@@ -375,7 +605,12 @@ pub(crate) mod tests {
             );
         }
         for (package, _, _, sha256) in ARCHIVES {
-            assert!(PUBLISHERS.iter().any(|p| p.package == *package));
+            assert!(
+                PUBLISHERS
+                    .iter()
+                    .any(|p| p.package == *package && matches!(p.trust, Trust::Table)),
+                "{package}"
+            );
             assert_eq!(sha256.len(), 64);
             assert!(
                 sha256
@@ -419,20 +654,16 @@ pub(crate) mod tests {
     }
 
     /// The tools with rows in `rows` but none for the version the
-    /// templates pin.
+    /// templates pin. Only `wasm-bindgen-cli` is checked by the table.
     fn unpinned(rows: &[(&str, &str, &str, &str)]) -> Vec<&'static str> {
-        [
-            ("wasm-bindgen-cli", crate::templates::WASM_BINDGEN),
-            ("orbic-cli", crate::templates::ORBIC),
-            ("serge-cli", crate::templates::SERGE),
-        ]
-        .into_iter()
-        .filter(|(package, pinned)| {
-            rows.iter().any(|(p, ..)| p == package)
-                && !rows.iter().any(|(p, v, ..)| p == package && v == pinned)
-        })
-        .map(|(package, _)| package)
-        .collect()
+        [("wasm-bindgen-cli", crate::templates::WASM_BINDGEN)]
+            .into_iter()
+            .filter(|(package, pinned)| {
+                rows.iter().any(|(p, ..)| p == package)
+                    && !rows.iter().any(|(p, v, ..)| p == package && v == pinned)
+            })
+            .map(|(package, _)| package)
+            .collect()
     }
 
     /// A version `hyve` carries any archive of has one for every target
@@ -448,45 +679,166 @@ pub(crate) mod tests {
         // What the two catch, on rows made up for it.
         let sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         let all = |package, version| TARGETS.map(|target| (package, version, target, sha256));
-        let mut rows = all("orbic-cli", crate::templates::ORBIC).to_vec();
-        rows.extend(all("orbic-cli", "0.0.1"));
-        rows.extend(all("serge-cli", crate::templates::SERGE));
+        let mut rows = all("wasm-bindgen-cli", crate::templates::WASM_BINDGEN).to_vec();
+        rows.extend(all("wasm-bindgen-cli", "0.0.1"));
         assert_eq!(incomplete(&rows), Vec::<String>::new());
         assert_eq!(unpinned(&rows), Vec::<&str>::new());
-        rows.retain(|&(p, v, t, _)| (p, v, t) != ("orbic-cli", "0.0.1", TARGETS[4]));
+        rows.retain(|&(p, v, t, _)| (p, v, t) != ("wasm-bindgen-cli", "0.0.1", TARGETS[4]));
         assert_eq!(
             incomplete(&rows),
-            [format!("orbic-cli 0.0.1 {}", TARGETS[4])]
+            [format!("wasm-bindgen-cli 0.0.1 {}", TARGETS[4])]
         );
-        let old = all("serge-cli", "0.0.1");
+        let old = all("wasm-bindgen-cli", "0.0.1");
         assert_eq!(incomplete(&old), Vec::<String>::new());
-        assert_eq!(unpinned(&old), ["serge-cli"]);
+        assert_eq!(unpinned(&old), ["wasm-bindgen-cli"]);
     }
 
     /// `orbic-cli` and `serge-cli` come from where their repositories'
     /// binaries workflow puts them: `<package>-<version>-<target>.tar.gz`
     /// on the GitHub release `v<version>`, holding the program in a folder
-    /// of the same name.
+    /// of the same name, with the signed `SHA256SUMS` beside it. 0.1.4 is
+    /// the first release with them.
     #[test]
     fn the_frameworks_tools_are_where_their_releases_put_them() {
-        let sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         for (package, repo, program) in [
             ("orbic-cli", "orbic", "hyve-orbic"),
             ("serge-cli", "serge", "hyve-serge"),
         ] {
+            let publisher = PUBLISHERS.iter().find(|p| p.package == package).unwrap();
             for target in TARGETS {
-                let a = published(package, "0.1.4", target, sha256).unwrap();
-                assert_eq!(
-                    a.url,
-                    format!(
-                        "https://github.com/hyperish/{repo}/releases/download/v0.1.4/{package}-0.1.4-{target}.tar.gz"
-                    )
-                );
+                let check = signed(publisher, "0.1.4", target, HYPERISH_KEYS).unwrap();
+                let a = publisher.archive("0.1.4", target, check);
+                let release =
+                    format!("https://github.com/hyperish/{repo}/releases/download/v0.1.4");
+                assert_eq!(a.url, format!("{release}/{package}-0.1.4-{target}.tar.gz"));
                 assert_eq!(a.folder, format!("{package}-0.1.4-{target}"));
                 assert_eq!(a.programs, [program]);
+                let Check::Signed { sums, file, keys } = &a.check else {
+                    panic!("{package} is not signed");
+                };
+                assert_eq!(sums, &format!("{release}/SHA256SUMS"));
+                assert_eq!(file, &format!("{package}-0.1.4-{target}.tar.gz"));
+                assert_eq!(*keys, HYPERISH_KEYS);
+                assert_eq!(a.checked(), "signature verified");
+            }
+            // Before 0.1.4, a pre-release, or with no key: compiled.
+            for version in ["0.1.3", "0.0.9", "0.1.4-alpha.1", "0.1.4+build", "0.1", "x"] {
+                assert!(
+                    signed(publisher, version, TARGETS[0], HYPERISH_KEYS).is_none(),
+                    "{version}"
+                );
+            }
+            for version in ["0.1.10", "0.2.0", "1.0.0"] {
+                assert!(
+                    signed(publisher, version, TARGETS[0], HYPERISH_KEYS).is_some(),
+                    "{version}"
+                );
+            }
+            assert!(signed(publisher, "0.1.4", TARGETS[0], &[]).is_none());
+            if here().is_some() {
+                assert!(archive(package, "0.1.4").is_some());
+                assert!(archive(package, "0.1.3").is_none());
             }
         }
-        assert!(published("cargo-nothing", "1.0.0", TARGETS[0], sha256).is_none());
+        let table = PUBLISHERS
+            .iter()
+            .find(|p| p.package == "wasm-bindgen-cli")
+            .unwrap();
+        assert!(signed(table, "0.2.130", TARGETS[0], HYPERISH_KEYS).is_none());
+        assert!(archive("cargo-nothing", "1.0.0").is_none());
+    }
+
+    #[test]
+    fn plain_versions_compare_by_number() {
+        assert_eq!(plain_version("0.1.4"), Some((0, 1, 4)));
+        assert_eq!(plain_version("10.20.30"), Some((10, 20, 30)));
+        assert!(plain_version("0.1.10") > plain_version("0.1.9"));
+        for version in [
+            "",
+            "0.1",
+            "0.1.4.5",
+            "0.1.4-rc.1",
+            "0.1.4+meta",
+            "0..4",
+            "+0.1.4",
+            "0.1.x",
+        ] {
+            assert_eq!(plain_version(version), None, "{version}");
+        }
+    }
+
+    /// The key `hyve` carries is the one the binaries workflow signs with:
+    /// this signature was made by that key when it was generated
+    /// (2026-12-05), with `openssl pkeyutl -sign -rawin` as the workflow
+    /// runs it (Ed25519 signatures do not depend on the OpenSSL version).
+    #[test]
+    fn the_hyperish_key_verifies_what_openssl_signs() {
+        for key in HYPERISH_KEYS {
+            assert_eq!(key.len(), 64, "{key}");
+            assert!(
+                key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+                "{key}"
+            );
+            assert_eq!(unhex(key).unwrap().len(), 32);
+        }
+        let message = b"hyperish key check\n";
+        let signature = unhex(
+            "1956692b735a6369b37fd7fe141ab6c56770041cedb491b19953e01cd2e24710\
+             3af55f765c815d21e0d8e286b8b874e8157c313d8c92cd5b71300d5b596fda0e",
+        )
+        .unwrap();
+        assert!(verified(HYPERISH_KEYS, message, &signature));
+        assert!(!verified(HYPERISH_KEYS, b"hyperish key check", &signature));
+        let mut flipped = signature.clone();
+        flipped[0] ^= 1;
+        assert!(!verified(HYPERISH_KEYS, message, &flipped));
+        assert!(!verified(&[], message, &signature));
+        assert!(!verified(HYPERISH_KEYS, message, &signature[..63]));
+    }
+
+    #[test]
+    fn a_sha256sums_list_gives_one_file_s_checksum() {
+        let a = "a".repeat(64);
+        let b = "b".repeat(64);
+        let list = format!("{a}  one.tar.gz\n{b}  two.tar.gz\n");
+        assert_eq!(listed_sha256(list.as_bytes(), "two.tar.gz"), Ok(b.clone()));
+        assert_eq!(
+            listed_sha256(list.as_bytes(), "three.tar.gz"),
+            Err("does not list three.tar.gz".into())
+        );
+        let twice = format!("{a}  one.tar.gz\n{b}  one.tar.gz\n");
+        assert_eq!(
+            listed_sha256(twice.as_bytes(), "one.tar.gz"),
+            Err("lists one.tar.gz 2 times".into())
+        );
+        for (bad, why) in [
+            (format!("{a}  one.tar.gz"), "does not end in a new line"),
+            (String::new(), "does not end in a new line"),
+            ("\n".to_owned(), "has a malformed line 1"),
+            (format!("{a}  one.tar.gz\r\n"), "has a malformed line 1"),
+            (format!("{a} *one.tar.gz\n"), "has a malformed line 1"),
+            (
+                format!("{a}  one.tar.gz\n{}  two\n", "A".repeat(64)),
+                "has a malformed line 2",
+            ),
+            (
+                format!("{a}  one.tar.gz\n{}  two\n", "a".repeat(63)),
+                "has a malformed line 2",
+            ),
+            (format!("{a}  one two\n"), "has a malformed line 1"),
+            (format!("{a}  \n"), "has a malformed line 1"),
+            (format!("{a}  one.tar.gz\n\n"), "has a malformed line 2"),
+        ] {
+            assert_eq!(
+                listed_sha256(bad.as_bytes(), "one.tar.gz"),
+                Err(why.into()),
+                "{bad:?}"
+            );
+        }
+        assert_eq!(
+            listed_sha256(b"\xff\n", "one.tar.gz"),
+            Err("is not text".into())
+        );
     }
 
     #[test]
@@ -552,21 +904,41 @@ pub(crate) mod tests {
                 .status()
                 .unwrap();
             assert!(made.success());
+            // What the publisher serves, by file name: the archive, and
+            // what a test puts beside it.
+            let served = dir.join("served");
+            std::fs::create_dir_all(&served).unwrap();
+            std::os::unix::fs::symlink(&tgz, served.join("tool-1.0-here.tar.gz")).unwrap();
+            // Like curl with `--fail-early`: each address goes to the
+            // `--output` before it, and the first one not served ends it.
             let curl = dir.join("curl");
             script(
                 &curl,
                 &format!(
                     "echo \"$@\" >> {log}\n\
-                     while [ \"$1\" != --output ]; do shift; done\n\
-                     cp {tgz} \"$2\"\n",
+                     out=; take=\n\
+                     for a in \"$@\"; do\n\
+                       if [ -n \"$take\" ]; then out=$a; take=; continue; fi\n\
+                       case \"$a\" in\n\
+                         --output) take=1 ;;\n\
+                         https://*)\n\
+                           f={served}/${{a##*/}}\n\
+                           if [ ! -f \"$f\" ]; then\n\
+                             echo 'curl: (22) The requested URL returned error: 404' >&2; exit 22\n\
+                           fi\n\
+                           cp \"$f\" \"$out\" ;;\n\
+                       esac\n\
+                     done\n",
                     log = dir.join("curl.log").display(),
-                    tgz = tgz.display()
+                    served = served.display()
                 ),
             );
             let archive = Archive {
                 target: "here",
                 url: "https://example.invalid/tool-1.0-here.tar.gz".into(),
-                sha256: Box::leak(sha256_hex(&std::fs::read(&tgz).unwrap()).into_boxed_str()),
+                check: Check::Sha256(Box::leak(
+                    sha256_hex(&std::fs::read(&tgz).unwrap()).into_boxed_str(),
+                )),
                 folder: "tool-1.0-here".into(),
                 programs,
             };
@@ -577,6 +949,54 @@ pub(crate) mod tests {
                 },
                 archive,
             )
+        }
+
+        /// Given an archive's SHA-256, a `SHA256SUMS` list and the signature to
+        /// serve beside it (none: not served).
+        pub(crate) type Signs<'a> = dyn Fn(&str) -> (String, Option<Vec<u8>>) + 'a;
+
+        /// [`served`], its archive checked against a signed `SHA256SUMS`
+        /// and `keys`: `make` gets the archive's SHA-256 and gives the
+        /// list's text and the signature to serve (none: not served).
+        pub(crate) fn served_signed(
+            dir: &Path,
+            keys: &'static [&'static str],
+            make: &Signs<'_>,
+        ) -> (Fetcher, Archive) {
+            let (fetcher, mut archive) = served(dir, &["tool"]);
+            let Check::Sha256(sha256) = archive.check else {
+                unreachable!()
+            };
+            let (list, signature) = make(sha256);
+            std::fs::write(dir.join("served/SHA256SUMS"), list).unwrap();
+            if let Some(signature) = signature {
+                std::fs::write(dir.join("served/SHA256SUMS.sig"), signature).unwrap();
+            }
+            archive.check = Check::Signed {
+                sums: "https://example.invalid/SHA256SUMS".into(),
+                file: "tool-1.0-here.tar.gz".into(),
+                keys,
+            };
+            (fetcher, archive)
+        }
+
+        /// A new Ed25519 key pair and its public half in hex.
+        pub(crate) fn key() -> (ring::signature::Ed25519KeyPair, &'static str) {
+            use ring::signature::{Ed25519KeyPair, KeyPair};
+            let pkcs8 = Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new()).unwrap();
+            let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+            let public: String = pair
+                .public_key()
+                .as_ref()
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            (pair, Box::leak(public.into_boxed_str()))
+        }
+
+        /// `keys` for as long as the tests run.
+        pub(crate) fn keys(keys: Vec<&'static str>) -> &'static [&'static str] {
+            Box::leak(keys.into_boxed_slice())
         }
 
         /// [`served_with`] over a network that answers only after `secs`
@@ -631,10 +1051,141 @@ pub(crate) mod tests {
         }
 
         #[test]
+        fn installs_the_programs_of_a_signed_archive() {
+            let dir = temp();
+            let (pair, public) = key();
+            let (fetcher, archive) = served_signed(&dir, keys(vec![public]), &|sha256| {
+                let list = format!(
+                    "{sha256}  tool-1.0-here.tar.gz\n{}  tool-1.0-there.tar.gz\n",
+                    "0".repeat(64)
+                );
+                let signature = pair.sign(list.as_bytes()).as_ref().to_vec();
+                (list, Some(signature))
+            });
+            assert_eq!(archive.checked(), "signature verified");
+            let root = dir.join("hyve-tools/tool-cli-1.0");
+            fetcher.install(&archive, &root).unwrap();
+            let out = Command::new(root.join("bin/tool")).output().unwrap();
+            assert_eq!(String::from_utf8_lossy(&out.stdout), "tool 1.0\n");
+            let left: Vec<_> = std::fs::read_dir(dir.join("hyve-tools"))
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
+            assert_eq!(left, ["tool-cli-1.0"]);
+            // One curl: the signature, the list, then the archive, ending at
+            // the first that fails.
+            let log = std::fs::read_to_string(dir.join("curl.log")).unwrap();
+            assert_eq!(log.lines().count(), 1, "{log}");
+            assert!(log.contains("--fail --fail-early"), "{log}");
+            let at = |url: &str| log.find(url).unwrap_or_else(|| panic!("{url}: {log}"));
+            assert!(at("example.invalid/SHA256SUMS.sig") < at("example.invalid/SHA256SUMS "));
+            assert!(at("example.invalid/SHA256SUMS ") < at("example.invalid/tool-1.0-here.tar.gz"));
+        }
+
+        /// Each way a signed archive can fail its check, and that nothing
+        /// of it is unpacked then.
+        #[test]
+        fn a_signed_archive_is_unpacked_only_when_every_check_passes() {
+            let (pair, public) = key();
+            let (other, other_public) = key();
+            let line = |sha256: &str| format!("{sha256}  tool-1.0-here.tar.gz\n");
+            type Make = Box<Signs<'static>>;
+            let sign = |pair: &'static ring::signature::Ed25519KeyPair, list: String| {
+                let signature = pair.sign(list.as_bytes()).as_ref().to_vec();
+                (list, Some(signature))
+            };
+            let pair: &'static _ = Box::leak(Box::new(pair));
+            let other: &'static _ = Box::leak(Box::new(other));
+            let cases: Vec<(&str, &'static [&'static str], Make, Option<&str>)> = vec![
+                (
+                    "a second key is trusted too",
+                    keys(vec![other_public, public]),
+                    Box::new(move |sha| sign(pair, line(sha))),
+                    None,
+                ),
+                (
+                    "signed by another key",
+                    keys(vec![public]),
+                    Box::new(move |sha| sign(other, line(sha))),
+                    Some("is not signed by the hyperish release key"),
+                ),
+                (
+                    "the signature of another list",
+                    keys(vec![public]),
+                    Box::new(move |sha| {
+                        let (_, signature) = sign(pair, line(sha));
+                        (format!("{}{}", line(sha), line(&"1".repeat(64))), signature)
+                    }),
+                    Some("is not signed by the hyperish release key"),
+                ),
+                (
+                    "a short signature",
+                    keys(vec![public]),
+                    Box::new(move |sha| {
+                        let (list, signature) = sign(pair, line(sha));
+                        (list, signature.map(|s| s[..63].to_vec()))
+                    }),
+                    Some("SHA256SUMS.sig is not a 64-byte Ed25519 signature"),
+                ),
+                (
+                    "no signature",
+                    keys(vec![public]),
+                    Box::new(move |sha| (line(sha), None)),
+                    Some("or its signed SHA256SUMS failed"),
+                ),
+                (
+                    "not listed",
+                    keys(vec![public]),
+                    Box::new(move |_| {
+                        sign(pair, format!("{}  tool-1.0-there.tar.gz\n", "0".repeat(64)))
+                    }),
+                    Some("SHA256SUMS does not list tool-1.0-here.tar.gz"),
+                ),
+                (
+                    "listed twice",
+                    keys(vec![public]),
+                    Box::new(move |sha| sign(pair, format!("{}{}", line(sha), line(sha)))),
+                    Some("SHA256SUMS lists tool-1.0-here.tar.gz 2 times"),
+                ),
+                (
+                    "another checksum",
+                    keys(vec![public]),
+                    Box::new(move |_| sign(pair, line(&"0".repeat(64)))),
+                    Some("its signed SHA256SUMS lists"),
+                ),
+                (
+                    "a malformed list",
+                    keys(vec![public]),
+                    Box::new(move |sha| sign(pair, format!("{sha} *tool-1.0-here.tar.gz\n"))),
+                    Some("SHA256SUMS has a malformed line 1"),
+                ),
+            ];
+            for (case, keys, make, wanted) in cases {
+                let dir = temp();
+                let (fetcher, archive) = served_signed(&dir, keys, &*make);
+                let root = dir.join("hyve-tools/tool-cli-1.0");
+                match (fetcher.install(&archive, &root), wanted) {
+                    (Ok(()), None) => assert!(root.join("bin/tool").is_file(), "{case}"),
+                    (Err(e), Some(wanted)) => {
+                        assert!(e.contains(wanted), "{case}: {e}");
+                        assert!(!root.exists(), "{case}");
+                        assert_eq!(
+                            std::fs::read_dir(dir.join("hyve-tools")).unwrap().count(),
+                            0,
+                            "{case}"
+                        );
+                    }
+                    (got, _) => panic!("{case}: {got:?}"),
+                }
+            }
+        }
+
+        #[test]
         fn an_archive_with_another_checksum_is_not_unpacked() {
             let dir = temp();
             let (fetcher, mut archive) = served(&dir, &["tool"]);
-            archive.sha256 = "0000000000000000000000000000000000000000000000000000000000000000";
+            archive.check =
+                Check::Sha256("0000000000000000000000000000000000000000000000000000000000000000");
             let root = dir.join("hyve-tools/tool-cli-1.0");
             let e = fetcher.install(&archive, &root).unwrap_err();
             assert!(e.contains("has SHA-256"), "{e}");
