@@ -2,10 +2,12 @@
 //!
 //! It plans what to start from the workspace's members (`plan`): one
 //! `hyve-orbic dev` with every server's address in its environment, and one
-//! `hyve-serge dev -p <app> --port <port>` per UI app. It checks the ports
-//! before anything starts, installs missing tools side by side, and starts
-//! each stage when its tool is there. Ready means a connection succeeded
-//! (`board`), and the screen (`crate::screen`) says so with the time.
+//! `hyve-serge dev -p <app> --port <port>` per UI app; one that builds only
+//! a page builds in `target/ui`, beside the server's build. It checks the
+//! ports before anything starts, installs missing tools side by side, and
+//! starts each stage when its tool is there. Ready means a connection
+//! succeeded (`board`), and the screen (`crate::screen`) says so with the
+//! time.
 //!
 //! Every stage's standard input is a pipe from `hyve` and
 //! `HYVE_STAGE_LIFELINE=stdin` tells it so: when the pipe closes, the stage
@@ -30,7 +32,7 @@ mod tools;
 use std::collections::HashMap;
 use std::net::{SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ExitStatus, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -785,14 +787,7 @@ fn spawn(
     session: u32,
     index: usize,
 ) -> Result<Child, Fail> {
-    let mut cmd = ws.stage(tool, install);
-    cmd.arg("dev")
-        .args(&proc.args)
-        .env("HYVE_STAGE_LIFELINE", "stdin")
-        .stdin(Stdio::piped());
-    for (key, value) in &proc.env {
-        cmd.env(key, value);
-    }
+    let mut cmd = stage_command(ws, tool, proc, install);
     screen.pipe(&mut cmd);
     let mut child = cmd
         .spawn()
@@ -806,6 +801,49 @@ fn spawn(
     );
     screen.spawned(session, index);
     Ok(child)
+}
+
+/// The command that starts the stage of `proc`, before the screen takes
+/// its output.
+fn stage_command(ws: &Workspace, tool: &Tool, proc: &plan::Proc, install: bool) -> Command {
+    let mut cmd = ws.stage(tool, install);
+    cmd.arg("dev")
+        .args(&proc.args)
+        .env("HYVE_STAGE_LIFELINE", "stdin")
+        .stdin(Stdio::piped());
+    for (key, value) in &proc.env {
+        cmd.env(key, value);
+    }
+    // Last, so that the page's folder wins. The user's own folder
+    // (`CARGO_TARGET_DIR`, `build.target-dir`) is already in
+    // `ws.target_dir`, which `cargo metadata` reported, so the page builds
+    // in `<that folder>/ui`; and `proc.env` holds addresses
+    // (`SERGE_API_URL`, `<PKG>_ADDR`, `APP_ADDR`), not a build folder, so
+    // one there would only put the page back behind the server's lock.
+    if let Some(dir) = page_target(&ws.target_dir, proc) {
+        cmd.env("CARGO_TARGET_DIR", dir);
+    }
+    cmd
+}
+
+/// The build folder of a stage that builds only a page: `<target>/ui`. In
+/// the shared folder Cargo's lock makes the page wait for the server's
+/// build; in its own the two compile side by side (decision record #7). Not
+/// `<target>/serge`, where serge writes its bundles. A stage with a window
+/// keeps the shared folder: the window shares its native dependencies with
+/// the server, and only the page was measured. `hyve-serge` reads the
+/// folder from `cargo metadata`, so it serves the page from there.
+///
+/// What the stage runs inherits the folder too. When `hyve`'s own
+/// `wasm-bindgen` download did not supply it (the download failed, the
+/// machine is not one `prebuilt::here()` names, or `Cargo.lock` wants a
+/// `wasm-bindgen` version `hyve` has no archive of), `hyve-serge` runs
+/// `cargo install wasm-bindgen-cli`; a `serge-cli` from before serge gave
+/// that install a folder of its own builds it here and leaves the release
+/// build in `<target>/ui/release`, which costs that disk.
+fn page_target(target: &Path, proc: &plan::Proc) -> Option<PathBuf> {
+    (proc.framework == Framework::Serge && proc.page.is_some() && !proc.window)
+        .then(|| target.join("ui"))
 }
 
 /// Closes every stage's standard input, waits up to five seconds for each
@@ -1098,6 +1136,105 @@ mod tests {
                 && text.ends_with("` shows who)"),
             "{text}"
         );
+    }
+
+    /// A stage that builds only a page builds in `target/ui`, beside the
+    /// server's build; one with a window, the server and an earlier
+    /// workspace's stage keep the shared folder.
+    #[test]
+    fn only_a_page_builds_in_its_own_folder() {
+        let proc = |framework, page: Option<u16>, window| plan::Proc {
+            framework,
+            label: "serge".into(),
+            app: Some("notes".into()),
+            args: Vec::new(),
+            env: Vec::new(),
+            page,
+            window,
+        };
+        let target = Path::new("/w/target");
+        assert_eq!(
+            page_target(target, &proc(Framework::Serge, Some(13250), false)),
+            Some(PathBuf::from("/w/target/ui"))
+        );
+        for other in [
+            proc(Framework::Serge, Some(13250), true),
+            proc(Framework::Serge, None, true),
+            proc(Framework::Serge, None, false),
+            proc(Framework::Orbic, None, false),
+        ] {
+            assert_eq!(page_target(target, &other), None, "{other:?}");
+        }
+    }
+
+    /// The stage `spawn` starts: one that builds only a page has
+    /// `CARGO_TARGET_DIR=<target>/ui` in its environment, even over one in
+    /// its plan's variables; a stage with a window and orbic's have none.
+    #[test]
+    fn a_page_stage_is_started_in_its_own_folder() {
+        let ws = Workspace::bare(Path::new("/w"), Path::new("/w/target"));
+        let tool = Tool {
+            name: "hyve-serge".into(),
+            program: "hyve-serge".into(),
+        };
+        let proc = |framework, page: Option<u16>, window, env: &[(&str, &str)]| plan::Proc {
+            framework,
+            label: "serge".into(),
+            app: Some("notes".into()),
+            args: vec!["-p".into(), "notes".into()],
+            env: env
+                .iter()
+                .map(|&(k, v)| (k.to_owned(), v.to_owned()))
+                .collect(),
+            page,
+            window,
+        };
+        // `None` when the stage's environment does not name it.
+        let var = |cmd: &Command, key: &str| {
+            cmd.get_envs()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.map(PathBuf::from))
+        };
+        let api = ("SERGE_API_URL", "http://127.0.0.1:13251/v1");
+        let page = stage_command(
+            &ws,
+            &tool,
+            &proc(Framework::Serge, Some(13250), false, &[api]),
+            true,
+        );
+        assert_eq!(
+            var(&page, "CARGO_TARGET_DIR"),
+            Some(Some(Path::new("/w/target").join("ui")))
+        );
+        // The rest of what `spawn` gave it before.
+        assert_eq!(page.get_args().collect::<Vec<_>>(), ["dev", "-p", "notes"]);
+        assert_eq!(
+            var(&page, "HYVE_STAGE_LIFELINE"),
+            Some(Some("stdin".into()))
+        );
+        assert_eq!(var(&page, "SERGE_API_URL"), Some(Some(api.1.into())));
+        // The page's folder wins over a `CARGO_TARGET_DIR` among the plan's
+        // variables (`stage_command` says why).
+        let elsewhere = ("CARGO_TARGET_DIR", "/elsewhere");
+        let page = stage_command(
+            &ws,
+            &tool,
+            &proc(Framework::Serge, Some(13250), false, &[elsewhere]),
+            true,
+        );
+        assert_eq!(
+            var(&page, "CARGO_TARGET_DIR"),
+            Some(Some(Path::new("/w/target").join("ui")))
+        );
+        let addr = ("APP_ADDR", "127.0.0.1:13252");
+        for other in [
+            proc(Framework::Serge, Some(13250), true, &[api]),
+            proc(Framework::Serge, None, true, &[api]),
+            proc(Framework::Orbic, None, false, &[addr]),
+        ] {
+            let cmd = stage_command(&ws, &tool, &other, true);
+            assert_eq!(var(&cmd, "CARGO_TARGET_DIR"), None, "{other:?}");
+        }
     }
 
     #[test]

@@ -8,10 +8,14 @@ default-run = "{{name}}"
 {{/bin}}
 
 [features]
+default = ["ui"]
 cache-redis = ["server"]
 ## Compiles the `#[server]` function bodies and the orbic backend (the
 ## server binary). Without it (the UI's builds) only call stubs remain.
 server = ["orbic/server", "dep:tokio"]
+## Compiles serge and the screens (the UI's builds). The server binary is
+## built without it, so it does not compile serge.
+ui = ["dep:serge"]
 
 {{#cdylib}}
 # The browser and Android load the library, so it is also built as one they
@@ -25,11 +29,19 @@ crate-type = ["cdylib", "rlib"]
 name = "{{name}}-server"
 path = "src/bin/server.rs"
 required-features = ["server"]
+{{#bin}}
+
+# The UI's own executable, built with the `ui` feature (on by default).
+[[bin]]
+name = "{{name}}"
+path = "src/main.rs"
+required-features = ["ui"]
+{{/bin}}
 
 [dependencies]
 hyve = { version = "={{hyve_lib}}", default-features = false }
 orbic = { version = "={{orbic}}", default-features = false }
-serge = "={{serge}}"
+serge = { version = "={{serge}}", optional = true }
 
 {{#web}}
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -69,6 +81,8 @@ binaries = [{ path = "{{name}}", main = true }]
 cache_features = ["cache-redis", "orbic/cache-redis"]
 bin = "{{name}}-server"
 features = ["server"]
+# Without the default `ui` feature: the server does not compile serge.
+default-features = false
 {{#android}}
 
 [package.metadata.android]

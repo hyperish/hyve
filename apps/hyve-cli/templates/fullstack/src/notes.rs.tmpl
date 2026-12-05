@@ -3,6 +3,7 @@
 
 use hyve::prelude::*;
 use orbic::prelude::*;
+#[cfg(feature = "ui")]
 use serge::prelude::*;
 
 #[model]
@@ -44,6 +45,7 @@ pub fn backend(db: Db, cache: Cache) -> OrbicApp {
         .mount("/v1", component().handle(list_notes).handle(create_note))
 }
 
+#[cfg(feature = "ui")]
 #[component]
 pub fn Notes() -> Element {
     let notes = signal(Vec::<Note>::new());

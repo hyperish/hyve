@@ -302,46 +302,65 @@ impl Screen {
     /// Shows what `child` prints, as lines from `from`. The child was
     /// started from a command given to [`Screen::pipe`].
     pub(crate) fn attach(&self, from: &Source, child: &mut Child) {
-        if let Some(out) = child.stdout.take() {
-            self.read(from.clone(), out);
-        }
-        if let Some(err) = child.stderr.take() {
-            self.read(from.clone(), err);
-        }
+        attach(&self.tx, &self.gone, from, child);
     }
 
-    fn read(&self, from: Source, stream: impl Read + Send + 'static) {
-        let lines = self.tx.clone();
-        let gate = Arc::new(Gate::new(Arc::clone(&self.gone)));
-        std::thread::spawn(move || {
-            let mut reader = BufReader::new(stream);
-            let mut raw = Vec::new();
-            loop {
-                raw.clear();
-                match reader.read_until(b'\n', &mut raw) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {}
-                }
-                let text = String::from_utf8_lossy(&raw);
-                // A line redrawn in place ends in its last state.
-                let text = text.trim_end_matches(['\n', '\r']);
-                let text = text.rsplit('\r').next().unwrap_or(text);
-                if !gate.enter() {
-                    return;
-                }
-                let sent = lines.send(Msg::Line {
-                    from: from.clone(),
-                    text: text.to_owned(),
-                    gate: Arc::clone(&gate),
-                });
-                if sent.is_err() {
-                    return;
-                }
+    /// A way for a job's thread to show what a child it started prints, as
+    /// [`Screen::attach`] does (an install that starts after a download
+    /// failed).
+    pub(crate) fn attach_sender(&self) -> impl Fn(&Source, &mut Child) + Send + 'static {
+        let (tx, gone) = (self.tx.clone(), Arc::clone(&self.gone));
+        move |from: &Source, child: &mut Child| attach(&tx, &gone, from, child)
+    }
+}
+
+/// Reads `child`'s output as lines from `from`, for the screen behind `tx`.
+fn attach(tx: &Sender<Msg>, gone: &Arc<AtomicBool>, from: &Source, child: &mut Child) {
+    if let Some(out) = child.stdout.take() {
+        read(tx.clone(), gone, from.clone(), out);
+    }
+    if let Some(err) = child.stderr.take() {
+        read(tx.clone(), gone, from.clone(), err);
+    }
+}
+
+fn read(
+    lines: Sender<Msg>,
+    gone: &Arc<AtomicBool>,
+    from: Source,
+    stream: impl Read + Send + 'static,
+) {
+    let gate = Arc::new(Gate::new(Arc::clone(gone)));
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(stream);
+        let mut raw = Vec::new();
+        loop {
+            raw.clear();
+            match reader.read_until(b'\n', &mut raw) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
             }
-            let _ = lines.send(Msg::Ended { from });
-        });
-    }
+            let text = String::from_utf8_lossy(&raw);
+            // A line redrawn in place ends in its last state.
+            let text = text.trim_end_matches(['\n', '\r']);
+            let text = text.rsplit('\r').next().unwrap_or(text);
+            if !gate.enter() {
+                return;
+            }
+            let sent = lines.send(Msg::Line {
+                from: from.clone(),
+                text: text.to_owned(),
+                gate: Arc::clone(&gate),
+            });
+            if sent.is_err() {
+                return;
+            }
+        }
+        let _ = lines.send(Msg::Ended { from });
+    });
+}
 
+impl Screen {
     /// A line of `hyve`'s own. Without a terminal it is written at once, as
     /// `hyve: <text>`, so that it comes before what follows it.
     pub(crate) fn say(&self, mark: Mark, text: &str) {

@@ -1,5 +1,6 @@
 //! The backend: `hyve dev` runs it with a local database; `cargo run
-//! --features server --bin {{name}}-server` uses `[orbic] database_url` in
+//! --no-default-features --features server --bin {{name}}-server` (without
+//! the `ui` feature, so without serge) uses `[orbic] database_url` in
 //! hyve.toml. It listens on `APP_ADDR` (default `127.0.0.1:3000`).
 
 use orbic::{Cache, Db, Migrations};

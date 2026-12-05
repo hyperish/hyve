@@ -88,6 +88,10 @@ struct Server {
     bins: Vec<String>,
     /// The declared features, qualified with the package name.
     features: Vec<String>,
+    /// `default-features`: whether the package's default features are on.
+    /// The fullstack template turns them off, so that its server does not
+    /// compile the UI's (serge).
+    default_features: bool,
 }
 
 impl Server {
@@ -153,7 +157,8 @@ pub(crate) struct Member {
     pub(crate) api_server: Option<String>,
     /// Folders of its path dependencies (normal, dev and build).
     pub(crate) path_deps: Vec<PathBuf>,
-    /// Binary targets that build without extra features.
+    /// Binary targets that build without extra features (with the default
+    /// ones).
     pub(crate) plain_bins: Vec<String>,
 }
 
@@ -280,7 +285,7 @@ impl Workspace {
                         }
                     }
                 }
-                if let Some(server) = declared_server(p) {
+                if let Some(server) = declared_server(p).map_err(NotFound::Failed)? {
                     servers.push(server);
                 }
                 if let Some(Value::List(deps)) = p.get("dependencies") {
@@ -407,14 +412,21 @@ impl Workspace {
     /// ([`Workspace::selected_roots`]) with its features, one `cargo build`
     /// each. The workspace's own build cannot: there the features would also
     /// reach the package's other executables (the desktop app), and without
-    /// them a server that requires them is not built.
+    /// them a server that requires them is not built. A server declared with
+    /// `default-features = false` is built without the package's defaults
+    /// (`--no-default-features`), as `hyve-orbic dev` builds it.
     pub(crate) fn build_servers(&self, roots: Option<&str>, debug: bool) -> Result<(), Fail> {
         for server in self.selected_servers(roots) {
             let mut cmd = self.cargo("build");
             cmd.arg("--manifest-path")
                 .arg(&server.manifest)
-                .args(["--bin", server.bin()?, "--features"])
-                .arg(server.features.join(","));
+                .args(["--bin", server.bin()?]);
+            if !server.features.is_empty() {
+                cmd.arg("--features").arg(server.features.join(","));
+            }
+            if !server.default_features {
+                cmd.arg("--no-default-features");
+            }
             if !debug {
                 cmd.arg("--release");
             }
@@ -687,13 +699,40 @@ impl Workspace {
     }
 }
 
+#[cfg(test)]
+impl Workspace {
+    /// A workspace at `root` with no members that builds in `target_dir`,
+    /// as `cargo metadata` would say: for the tests of what `hyve` starts.
+    pub(crate) fn bare(root: &Path, target_dir: &Path) -> Workspace {
+        Workspace {
+            root: root.into(),
+            members: Vec::new(),
+            virtual_root: true,
+            api_schema: None,
+            frameworks: Vec::new(),
+            servers: Vec::new(),
+            mobile_apps: Vec::new(),
+            target_dir: target_dir.into(),
+        }
+    }
+}
+
 /// What `<program> stages`, run in `root`, says.
 pub(crate) fn listing(root: &Path, program: &Path) -> Listing {
-    let out = match Command::new(program)
-        .arg("stages")
-        .current_dir(root)
-        .output()
-    {
+    stages_of(Command::new(program).current_dir(root))
+}
+
+/// [`listing`] for a program `hyve` has just downloaded, in a process group
+/// of its own as the download was: a Ctrl-C meant for `hyve` must not make
+/// it look like a program that does not run.
+pub(crate) fn listing_alone(root: &Path, program: &Path) -> Listing {
+    stages_of(crate::prebuilt::own_group(
+        Command::new(program).current_dir(root),
+    ))
+}
+
+fn stages_of(cmd: &mut Command) -> Listing {
+    let out = match cmd.arg("stages").output() {
         Ok(out) => out,
         Err(e) => return Listing::Missing(e),
     };
@@ -764,11 +803,14 @@ fn member(p: &Value) -> Option<Member> {
         }
     }
     let mut plain_bins = Vec::new();
+    let defaults = default_features(p);
     if let Some(Value::List(targets)) = p.get("targets") {
         for t in targets {
             let is_bin = matches!(t.get("kind"), Some(Value::List(k)) if k.iter().any(|k| matches!(k, Value::String(k) if k == "bin")));
-            let needs_features =
-                matches!(t.get("required-features"), Some(Value::List(f)) if !f.is_empty());
+            // A binary that requires only features on by default (the
+            // fullstack app's window requires `ui`) builds as it is.
+            let needs_features = matches!(t.get("required-features"), Some(Value::List(f))
+                if f.iter().any(|f| !matches!(f, Value::String(f) if defaults.contains(f))));
             if let (true, false, Some(Value::String(bin))) = (is_bin, needs_features, t.get("name"))
             {
                 plain_bins.push(bin.clone());
@@ -792,15 +834,68 @@ fn member(p: &Value) -> Option<Member> {
     })
 }
 
-/// The server `package` declares, when it declares one with features.
-fn declared_server(package: &Value) -> Option<Server> {
-    let declared = package.get("metadata")?.get("orbic")?.get("server")?;
-    let (Value::List(features), Value::String(name), Value::String(manifest)) = (
-        declared.get("features")?,
-        package.get("name")?,
-        package.get("manifest_path")?,
-    ) else {
-        return None;
+/// The features `package` turns on by default: `default`, and what those
+/// turn on in turn. `dep:x` and `x/y` name dependencies, not features.
+fn default_features(package: &Value) -> Vec<String> {
+    let features = package.get("features");
+    let mut on: Vec<String> = Vec::new();
+    let mut next = vec!["default".to_owned()];
+    while let Some(feature) = next.pop() {
+        if on.contains(&feature) {
+            continue;
+        }
+        if let Some(Value::List(implied)) = features.and_then(|f| f.get(&feature)) {
+            next.extend(implied.iter().filter_map(|f| match f {
+                Value::String(f) if !f.contains(':') && !f.contains('/') => Some(f.clone()),
+                _ => None,
+            }));
+        }
+        on.push(feature);
+    }
+    on
+}
+
+/// The server `package` declares, when it declares one that needs a build
+/// of its own: with features, or without the default ones. A
+/// `default-features` that is not `true` or `false` is an error, and so is
+/// `default_features`, as in `hyve-orbic`.
+fn declared_server(package: &Value) -> Result<Option<Server>, Fail> {
+    let Some(declared) = package
+        .get("metadata")
+        .and_then(|m| m.get("orbic"))
+        .and_then(|o| o.get("server"))
+    else {
+        return Ok(None);
+    };
+    let (Some(Value::String(name)), Some(Value::String(manifest))) =
+        (package.get("name"), package.get("manifest_path"))
+    else {
+        return Ok(None);
+    };
+    // Cargo's spelling, though `cache_features` beside it has an
+    // underscore. Ignored, the underscore one would have `hyve build`
+    // compile the UI into the server while `hyve-orbic dev` refuses it.
+    if declared.get("default_features").is_some() {
+        return Err(Fail::Failed(
+            format!("`{name}` declares `default_features`; the key is `default-features`"),
+            None,
+        ));
+    }
+    let default_features = match declared.get("default-features") {
+        None => true,
+        Some(Value::Bool(on)) => *on,
+        Some(_) => {
+            return Err(Fail::Failed(
+                format!(
+                    "`{name}`'s `[package.metadata.orbic.server] default-features` must be `true` or `false`"
+                ),
+                None,
+            ));
+        }
+    };
+    let features = match declared.get("features") {
+        Some(Value::List(features)) => features.as_slice(),
+        _ => &[],
     };
     let features: Vec<_> = features
         .iter()
@@ -828,15 +923,18 @@ fn declared_server(package: &Value) -> Option<Server> {
         Some(Value::String(bin)) => Some(bin.clone()),
         _ => None,
     };
-    let dir = Path::new(manifest).parent()?.to_owned();
-    (!features.is_empty()).then(|| Server {
+    let Some(dir) = Path::new(manifest).parent() else {
+        return Ok(None);
+    };
+    Ok((!features.is_empty() || !default_features).then(|| Server {
         package: name.clone(),
-        dir,
+        dir: dir.to_owned(),
         manifest: manifest.into(),
         bin,
         bins,
         features,
-    })
+        default_features,
+    }))
 }
 
 /// The folder for tools `hyve` installs for its own use, one folder per
@@ -925,5 +1023,93 @@ pub(crate) fn cargo_error(stderr: &str) -> String {
     match (file, line) {
         (Some(file), Some(line)) => format!("{first} in {file}: `{line}`"),
         _ => first.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn package(json: &str) -> Value {
+        from_json::<Value>(json).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// A binary that requires only features on by default (the fullstack
+    /// app's window requires `ui`, which `default` turns on) builds as it
+    /// is; one that requires the server's feature does not.
+    #[test]
+    fn a_bin_whose_features_are_on_by_default_is_plain() {
+        let p = package(
+            r#"{"name":"app","manifest_path":"/w/app/Cargo.toml",
+            "features":{"default":["gui"],"gui":["ui","serge/web"],"ui":["dep:serge"],"server":["orbic/server"]},
+            "targets":[
+              {"kind":["bin"],"name":"app","required-features":["ui"]},
+              {"kind":["bin"],"name":"app-server","required-features":["server"]},
+              {"kind":["bin"],"name":"both","required-features":["ui","server"]},
+              {"kind":["bin"],"name":"tool"},
+              {"kind":["lib"],"name":"app"}]}"#,
+        );
+        let mut on = default_features(&p);
+        on.sort();
+        assert_eq!(on, ["default", "gui", "ui"]);
+        let m = member(&p).unwrap_or_else(|| panic!("a member"));
+        assert_eq!(m.plain_bins, ["app", "tool"]);
+        // Without defaults, only a binary that requires nothing is plain.
+        let p = package(
+            r#"{"name":"app","manifest_path":"/w/app/Cargo.toml","features":{"ui":[]},
+            "targets":[{"kind":["bin"],"name":"app","required-features":["ui"]}]}"#,
+        );
+        assert!(member(&p).is_some_and(|m| m.plain_bins.is_empty()));
+    }
+
+    /// `[package.metadata.orbic.server] default-features` says whether the
+    /// server is built with the package's default features; anything but a
+    /// boolean is an error that names the key, and `default_features` is
+    /// one that names the right spelling (`hyve-orbic`'s words).
+    #[test]
+    fn a_server_may_leave_the_default_features_out() {
+        let with = |features: &str, extra: &str| {
+            package(&format!(
+                r#"{{"name":"app","manifest_path":"/w/app/Cargo.toml",
+                "targets":[{{"kind":["bin"],"name":"app-server"}}],
+                "metadata":{{"orbic":{{"server":{{"bin":"app-server"{features}{extra}}}}}}}}}"#
+            ))
+        };
+        let server = |p: &Value| declared_server(p).ok().flatten();
+        let features = r#","features":["server"]"#;
+        let s = server(&with(features, "")).unwrap_or_else(|| panic!("declared"));
+        assert!(s.default_features);
+        assert_eq!(s.features, ["app/server"]);
+        let off = r#","default-features":false"#;
+        let s = server(&with(features, off)).unwrap_or_else(|| panic!("declared"));
+        assert!(!s.default_features);
+        // A server without features is built by the workspace's build,
+        // unless it leaves the default features out.
+        assert!(server(&with("", "")).is_none());
+        assert!(server(&with("", off)).is_some_and(|s| s.features.is_empty()));
+        match declared_server(&with(features, r#","default-features":"no""#)) {
+            Err(Fail::Failed(message, _)) => assert_eq!(
+                message,
+                "`app`'s `[package.metadata.orbic.server] default-features` must be `true` or `false`"
+            ),
+            _ => panic!("an error"),
+        }
+        // Even where no build of its own would follow (no features), and
+        // beside a right `default-features`.
+        for extra in [
+            r#","default_features":false"#,
+            r#","default_features":true"#,
+            r#","default-features":false,"default_features":false"#,
+        ] {
+            for features in ["", features] {
+                match declared_server(&with(features, extra)) {
+                    Err(Fail::Failed(message, _)) => assert_eq!(
+                        message,
+                        "`app` declares `default_features`; the key is `default-features`"
+                    ),
+                    _ => panic!("an error for {features}{extra}"),
+                }
+            }
+        }
     }
 }
