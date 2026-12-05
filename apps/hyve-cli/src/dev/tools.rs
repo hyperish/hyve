@@ -227,10 +227,11 @@ pub(crate) fn find(
     Ok(slots)
 }
 
-/// Installs `<framework>-cli` at exactly `version` from crates.io into
-/// `root`, in the background. Only `hyve dev` does this, and not with
-/// `--no-install`. `hyve` carries no prebuilt archive of a framework's tool
-/// yet ([`prebuilt`], decision record #7), so it is compiled.
+/// Installs `<framework>-cli` at exactly `version` into `root`, in the
+/// background. Only `hyve dev` does this, and not with `--no-install`.
+/// When `hyve` carries the SHA-256 of the tool's archive for this machine
+/// ([`prebuilt`], decision record #7) it is downloaded first; otherwise,
+/// or when that fails, it is compiled from crates.io.
 fn install_job(
     ws: &Workspace,
     screen: &Screen,
@@ -240,8 +241,156 @@ fn install_job(
     version: String,
 ) -> Job {
     let package = format!("{framework}-cli");
+    let download = prebuilt::archive(&package, &version)
+        .map(|archive| (prebuilt::Fetcher::default(), archive));
+    let mut compile = cargo_install(&package, &version, &root);
+    screen.pipe(&mut compile);
+    start_install(
+        ws.root(),
+        Tell::of(screen),
+        Install {
+            framework,
+            package,
+            version,
+            root,
+            program,
+            download,
+            compile,
+        },
+    )
+}
+
+/// `cargo install <package> --version =<version> --locked --root <root>`,
+/// run beside `root` in a build folder of its own.
+fn cargo_install(package: &str, version: &str, root: &Path) -> Command {
+    let mut cmd = Command::new(workspace::cargo());
+    cmd.args(["install", package, "--version"])
+        .arg(format!("={version}"))
+        .args(["--locked", "--root"])
+        .arg(root)
+        .env("PATH", workspace::path_with(&root.join("bin")))
+        // Its own build folder: two installs never wait for each other's.
+        .env(
+            "CARGO_TARGET_DIR",
+            root.parent()
+                .unwrap_or(root)
+                .join(".build")
+                .join(format!("{package}-{version}")),
+        )
+        .stdin(Stdio::null());
+    // Outside the workspace, so that its Cargo configuration and toolchain
+    // file do not shape a tool that other workspaces share.
+    if let Some(parent) = root.parent() {
+        cmd.current_dir(parent);
+    }
+    cmd
+}
+
+/// A framework's tool to install, and the two ways to.
+struct Install {
+    framework: &'static str,
+    /// `<framework>-cli`.
+    package: String,
+    version: String,
+    /// Where it goes: `<root>/bin/hyve-<framework>`.
+    root: PathBuf,
+    program: PathBuf,
+    /// The archive to download first, and what downloads it.
+    download: Option<(prebuilt::Fetcher, prebuilt::Archive)>,
+    /// `cargo install`, for when there is no archive or it fails.
+    compile: Command,
+}
+
+/// A line of `hyve`'s own ([`Screen::say_sender`]).
+type Say = Box<dyn Fn(Mark, &str) + Send>;
+/// A job's status row ([`Screen::row_sender`]).
+type Row = Box<dyn Fn(&str, Option<&str>) + Send>;
+/// A job is done ([`Screen::done_sender`]).
+type Done = Box<dyn Fn(&str, &str, Duration) + Send>;
+/// What a child prints ([`Screen::attach_sender`]).
+type Attach = Box<dyn Fn(&Source, &mut Child) + Send>;
+
+/// What a job's thread tells the screen: closures, so that a test can
+/// listen instead.
+struct Tell {
+    tty: bool,
+    say: Say,
+    row: Row,
+    done: Done,
+    attach: Attach,
+}
+
+impl Tell {
+    fn of(screen: &Screen) -> Tell {
+        Tell {
+            tty: screen.tty(),
+            say: Box::new(screen.say_sender()),
+            row: Box::new(screen.row_sender()),
+            done: Box::new(screen.done_sender()),
+            attach: Box::new(screen.attach_sender()),
+        }
+    }
+
+    /// The line before an install: what goes where.
+    fn installing(&self, package: &str, version: &str, root: &Path) {
+        if self.tty {
+            (self.say)(
+                Mark::Info,
+                &format!(
+                    "installing {package} {version} once, into {}",
+                    shorten(root)
+                ),
+            );
+        } else {
+            (self.say)(
+                Mark::Info,
+                &format!(
+                    "installing {package} {version} into {} (only hyve uses it; `hyve dev --no-install` does not install)",
+                    root.display()
+                ),
+            );
+        }
+    }
+
+    /// The line before a download: what, built for what, goes where.
+    fn downloading(&self, name: &str, target: &str, root: &Path) {
+        if self.tty {
+            (self.say)(
+                Mark::Info,
+                &format!("downloading {name} ({target}) once, into {}", shorten(root)),
+            );
+        } else {
+            (self.say)(
+                Mark::Info,
+                &format!(
+                    "downloading {name} built for {target} into {} (only hyve uses it; `hyve dev --no-install` does not install)",
+                    root.display()
+                ),
+            );
+        }
+    }
+}
+
+/// Starts `install`: the download when there is an archive, then, when
+/// there is none or it fails (another checksum, a program that does not
+/// run or is another version), `cargo install` as before, after one
+/// warning. Both run in the job's thread, beside the other installs, and
+/// stop when the job is cancelled.
+fn start_install(ws_root: &Path, tell: Tell, install: Install) -> Job {
+    let Install {
+        framework,
+        package,
+        version,
+        root,
+        program,
+        download,
+        mut compile,
+    } = install;
     let name = format!("{package} {version}");
-    let cancel = Arc::new(AtomicBool::new(false));
+    match &download {
+        Some((_, archive)) => tell.downloading(&name, archive.target, &root),
+        None => tell.installing(&package, &version, &root),
+    }
     let failed = {
         let (package, version) = (package.clone(), version.clone());
         move |why: String| {
@@ -251,117 +400,114 @@ fn install_job(
             )
         }
     };
-    // Outside the workspace, so that its Cargo configuration and toolchain
-    // file do not shape a tool that other workspaces share.
-    let parent = root.parent().map(Path::to_path_buf);
-    let shown_root = shorten(&root);
-    if screen.tty() {
-        screen.say(
-            Mark::Info,
-            &format!("installing {package} {version} once, into {shown_root}"),
-        );
-    } else {
-        screen.say(
-            Mark::Info,
-            &format!(
-                "installing {package} {version} into {} (only hyve uses it; `hyve dev --no-install` does not install)",
-                root.display()
-            ),
-        );
-    }
-    let mut cmd = Command::new(workspace::cargo());
-    cmd.args(["install", &package, "--version"])
-        .arg(format!("={version}"))
-        .args(["--locked", "--root"])
-        .arg(&root)
-        .env("PATH", workspace::path_with(&root.join("bin")))
-        // Its own build folder: two installs never wait for each other's.
-        .env(
-            "CARGO_TARGET_DIR",
-            root.parent()
-                .unwrap_or(&root)
-                .join(".build")
-                .join(format!("{package}-{version}")),
-        )
-        .stdin(Stdio::null());
-    if let Some(parent) = &parent {
-        cmd.current_dir(parent);
-    }
-    screen.pipe(&mut cmd);
-    let spawned = parent
-        .as_ref()
-        .ok_or_else(|| failed(format!("{} has no parent", root.display())))
-        .and_then(|parent| {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| failed(format!("{}: {e}", parent.display())))
-        })
-        .and_then(|()| {
-            cmd.spawn()
-                .map_err(|e| failed(format!("could not run cargo: {e}")))
-        });
+    let cancel = Arc::new(AtomicBool::new(false));
+    let stop = Arc::clone(&cancel);
+    let ws_root = ws_root.to_path_buf();
     let job_name = name.clone();
-    let source = Source::Job(name.clone());
-    let handle = match spawned {
-        Ok(mut child) => {
-            screen.attach(&source, &mut child);
-            let cancel = Arc::clone(&cancel);
-            let ws_root = ws.root().to_path_buf();
-            let tx = screen_done(screen);
-            std::thread::spawn(move || {
-                let started = Instant::now();
-                let Some(status) = wait(&mut child, None, &mut || cancel.load(Ordering::SeqCst))
-                else {
-                    return Ok(None);
-                };
-                if !status.success() {
-                    return Err(failed("`cargo install` failed; its output is above".into()));
-                }
-                if let Some(build) = root
-                    .parent()
-                    .map(|p| p.join(".build").join(format!("{package}-{version}")))
-                {
-                    let _ = std::fs::remove_dir_all(build);
-                }
-                let found = workspace::listing(&ws_root, &program);
-                match &found {
+    let handle = std::thread::spawn(move || {
+        let started = Instant::now();
+        let stopped = || stop.load(Ordering::SeqCst);
+        let tool = |stages: Vec<String>| {
+            Some((
+                Tool {
+                    name: format!("hyve-{framework}"),
+                    program: program.clone(),
+                },
+                stages,
+            ))
+        };
+        if let Some((fetcher, archive)) = download {
+            (tell.row)(&job_name, Some("downloading"));
+            let why = match fetcher.install_until(&archive, &root, &stopped) {
+                Err(why) => why,
+                Ok(()) => match workspace::listing_alone(&ws_root, &program) {
                     workspace::Listing::Stages {
                         version: got,
                         stages,
-                    } if *got == version => {
-                        tx(&job_name, started.elapsed());
-                        Ok(Some((
-                            Tool {
-                                name: format!("hyve-{framework}"),
-                                program,
-                            },
-                            stages.clone(),
-                        )))
+                    } if got == version => {
+                        if !tell.tty {
+                            // A done row is not written without a terminal;
+                            // this line is what a log reads.
+                            (tell.say)(
+                                Mark::Info,
+                                &format!(
+                                    "{job_name} downloaded in {:.1}s; its SHA-256 matched",
+                                    started.elapsed().as_secs_f64()
+                                ),
+                            );
+                        }
+                        (tell.done)(
+                            &job_name,
+                            &format!("{job_name} downloaded · SHA-256 matched"),
+                            started.elapsed(),
+                        );
+                        return Ok(tool(stages));
                     }
-                    _ => Err(Fail::Failed(
+                    found => {
+                        // Out again, or `cargo install` refuses to replace
+                        // programs it did not install.
+                        archive.remove_from(&root);
                         format!(
-                            "`{package}` {version} was installed into {}, but `hyve-{framework}` there {}",
-                            root.display(),
+                            "the downloaded `hyve-{framework}` {}",
                             found.problem(framework, &version)
-                        ),
-                        None,
-                    )),
-                }
-            })
+                        )
+                    }
+                },
+            };
+            (tell.row)(&job_name, None);
+            // `hyve` is stopping: no failure to report.
+            if stopped() {
+                return Ok(None);
+            }
+            (tell.say)(
+                Mark::Warn,
+                &format!("could not download {job_name}: {why}; compiling it instead"),
+            );
+            tell.installing(&package, &version, &root);
         }
-        Err(f) => std::thread::spawn(move || Err(f)),
-    };
+        let parent = root
+            .parent()
+            .ok_or_else(|| failed(format!("{} has no parent", root.display())))?;
+        std::fs::create_dir_all(parent)
+            .map_err(|e| failed(format!("{}: {e}", parent.display())))?;
+        let mut child = compile
+            .spawn()
+            .map_err(|e| failed(format!("could not run cargo: {e}")))?;
+        (tell.attach)(&Source::Job(job_name.clone()), &mut child);
+        let Some(status) = wait(&mut child, None, &mut || stopped()) else {
+            return Ok(None);
+        };
+        if !status.success() {
+            return Err(failed("`cargo install` failed; its output is above".into()));
+        }
+        let _ = std::fs::remove_dir_all(parent.join(".build").join(format!("{package}-{version}")));
+        let found = workspace::listing(&ws_root, &program);
+        match &found {
+            workspace::Listing::Stages {
+                version: got,
+                stages,
+            } if *got == version => {
+                (tell.done)(
+                    &job_name,
+                    &format!("{job_name} installed"),
+                    started.elapsed(),
+                );
+                Ok(tool(stages.clone()))
+            }
+            _ => Err(Fail::Failed(
+                format!(
+                    "`{package}` {version} was installed into {}, but `hyve-{framework}` there {}",
+                    root.display(),
+                    found.problem(framework, &version)
+                ),
+                None,
+            )),
+        }
+    });
     Job {
         name,
         handle: Some(handle),
         cancel,
-    }
-}
-
-/// A way for a job's thread to say it is done.
-fn screen_done(screen: &Screen) -> impl Fn(&str, Duration) + Send + 'static {
-    let done = screen.done_sender();
-    move |job: &str, elapsed: Duration| {
-        done(job, &format!("{job} installed"), elapsed);
     }
 }
 
@@ -577,5 +723,252 @@ mod tests {
         let started = Instant::now();
         assert_eq!(wait(&mut child, None, &mut || true), None, "stopped");
         assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    use std::sync::Mutex;
+
+    use crate::prebuilt::tests::unix::{served_late, served_with, temp};
+
+    /// A [`Tell`] that keeps what it is told: `<mark> <text>` and
+    /// `done <text>`; on a terminal when `tty`.
+    fn listening(tty: bool) -> (Tell, Arc<Mutex<Vec<String>>>) {
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let (said, done) = (Arc::clone(&heard), Arc::clone(&heard));
+        let tell = Tell {
+            tty,
+            say: Box::new(move |mark, text| said.lock().unwrap().push(format!("{mark:?} {text}"))),
+            row: Box::new(|_, _| {}),
+            done: Box::new(move |_, text, _| done.lock().unwrap().push(format!("done {text}"))),
+            attach: Box::new(|_, _| {}),
+        };
+        (tell, heard)
+    }
+
+    /// A stand-in for `cargo install`: it fails when a downloaded program
+    /// was left in `bin/` (cargo refuses to replace it), and otherwise
+    /// writes a `hyve-orbic` 1.0 and the file `compiled`.
+    fn compiler(dir: &Path, root: &Path) -> Command {
+        let bin = root.join("bin");
+        let mut cmd = Command::new("sh");
+        cmd.arg("-c").arg(format!(
+            "[ ! -e '{bin}/hyve-orbic' ] || exit 9\n\
+             mkdir -p '{bin}'\n\
+             printf '#!/bin/sh\\necho 1.0\\necho dev\\n' > '{bin}/hyve-orbic'\n\
+             chmod +x '{bin}/hyve-orbic'\n\
+             touch '{compiled}'\n",
+            bin = bin.display(),
+            compiled = dir.join("compiled").display()
+        ));
+        cmd
+    }
+
+    /// Starts installing `hyve-orbic` 1.0 into `dir/hyve-tools` from what
+    /// `fetcher` serves, telling a listener (on a terminal when `tty`).
+    fn start(
+        dir: &Path,
+        (fetcher, archive): (prebuilt::Fetcher, prebuilt::Archive),
+        tty: bool,
+    ) -> (Job, Arc<Mutex<Vec<String>>>) {
+        let root = dir.join("hyve-tools/orbic-cli-1.0");
+        let (tell, heard) = listening(tty);
+        let job = start_install(
+            dir,
+            tell,
+            Install {
+                framework: "orbic",
+                package: "orbic-cli".into(),
+                version: "1.0".into(),
+                program: root.join("bin/hyve-orbic"),
+                download: Some((fetcher, archive)),
+                compile: compiler(dir, &root),
+                root,
+            },
+        );
+        (job, heard)
+    }
+
+    /// Installs `hyve-orbic` 1.0 into `dir` from the archive `served_with`
+    /// makes of `body` (spoiled when `spoil`), and waits for the job.
+    fn install(dir: &Path, body: &str, spoil: bool, tty: bool) -> (Installed, Vec<String>) {
+        let body = body.to_owned();
+        let fetched = served_with(dir, &["hyve-orbic"], &|_| body.clone());
+        if spoil {
+            // The publisher's file is not the one `hyve` has the SHA-256 of.
+            std::fs::write(dir.join("tool.tar.gz"), "another archive").unwrap();
+        }
+        let (mut job, heard) = start(dir, fetched, tty);
+        let started = Instant::now();
+        let result = loop {
+            if let Some(result) = job.poll() {
+                break result;
+            }
+            assert!(started.elapsed() < Duration::from_secs(30), "the job ends");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let heard = heard.lock().unwrap().clone();
+        (result, heard)
+    }
+
+    fn ready(result: Installed) -> (Tool, Vec<String>) {
+        match result {
+            Ok(Some(ready)) => ready,
+            Ok(None) => panic!("stopped"),
+            Err(Fail::Failed(why, _)) => panic!("{why}"),
+            Err(_) => panic!("failed"),
+        }
+    }
+
+    /// A tool whose archive `hyve` can check is downloaded, asked for its
+    /// stages, and ready: nothing is compiled.
+    #[test]
+    fn a_downloaded_tool_is_ready_without_compiling() {
+        let dir = temp();
+        let (result, heard) = install(&dir, "echo 1.0\necho dev\n", false, true);
+        let (tool, stages) = ready(result);
+        assert_eq!(tool.name, "hyve-orbic");
+        assert_eq!(
+            tool.program,
+            dir.join("hyve-tools/orbic-cli-1.0/bin/hyve-orbic")
+        );
+        assert_eq!(stages, ["dev"]);
+        assert!(!dir.join("compiled").exists(), "not compiled");
+        assert_eq!(
+            heard,
+            [
+                format!(
+                    "Info downloading orbic-cli 1.0 (here) once, into {}",
+                    shorten(&dir.join("hyve-tools/orbic-cli-1.0"))
+                ),
+                "done orbic-cli 1.0 downloaded · SHA-256 matched".to_owned(),
+            ]
+        );
+    }
+
+    /// Without a terminal no done row is drawn, so a line says what was
+    /// downloaded and how long it took: what a log (and CI's first run)
+    /// reads.
+    #[test]
+    fn a_downloaded_tool_is_said_without_a_terminal() {
+        let dir = temp();
+        let (result, heard) = install(&dir, "echo 1.0\necho dev\n", false, false);
+        let (_, stages) = ready(result);
+        assert_eq!(stages, ["dev"]);
+        assert!(!dir.join("compiled").exists(), "not compiled");
+        let [downloading, downloaded, done] = heard.as_slice() else {
+            panic!("{heard:?}");
+        };
+        assert_eq!(
+            *downloading,
+            format!(
+                "Info downloading orbic-cli 1.0 built for here into {} (only hyve uses it; `hyve dev --no-install` does not install)",
+                dir.join("hyve-tools/orbic-cli-1.0").display()
+            )
+        );
+        let secs = downloaded
+            .strip_prefix("Info orbic-cli 1.0 downloaded in ")
+            .and_then(|l| l.strip_suffix("s; its SHA-256 matched"));
+        assert!(
+            secs.is_some_and(|s| s.parse::<f64>().is_ok()
+                && s.split_once('.')
+                    .is_some_and(|(_, tenths)| tenths.len() == 1)),
+            "{heard:?}"
+        );
+        assert_eq!(done, "done orbic-cli 1.0 downloaded · SHA-256 matched");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `q` or Ctrl-C during a download stops it at once: no tool, no
+    /// warning, and nothing compiled in its place.
+    #[test]
+    fn a_stopped_download_neither_warns_nor_compiles() {
+        let dir = temp();
+        let fetched = served_late(
+            &dir,
+            &["hyve-orbic"],
+            &|_| "echo 1.0\necho dev\n".to_owned(),
+            5,
+        );
+        let (mut job, heard) = start(&dir, fetched, true);
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(job.poll().is_none(), "still downloading");
+        // What `Job::cancel` does, without its wait, which drops the result.
+        job.cancel.store(true, Ordering::SeqCst);
+        let stopping = Instant::now();
+        let result = loop {
+            if let Some(result) = job.poll() {
+                break result;
+            }
+            assert!(stopping.elapsed() < Duration::from_secs(5), "the job ends");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let took = stopping.elapsed();
+        match result {
+            Ok(None) => {}
+            Ok(Some((tool, _))) => panic!("{} is ready", tool.name),
+            Err(Fail::Failed(why, _)) => panic!("{why}"),
+            Err(_) => panic!("failed"),
+        }
+        assert!(took < Duration::from_secs(1), "stopped in {took:?}");
+        let heard = heard.lock().unwrap().clone();
+        assert_eq!(
+            heard,
+            [format!(
+                "Info downloading orbic-cli 1.0 (here) once, into {}",
+                shorten(&dir.join("hyve-tools/orbic-cli-1.0"))
+            )],
+            "no warning, no install"
+        );
+        assert!(!dir.join("compiled").exists(), "not compiled");
+        // Nothing downloaded is left, the work folder included.
+        assert_eq!(
+            std::fs::read_dir(dir.join("hyve-tools")).unwrap().count(),
+            0
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An archive with another checksum is not unpacked: `hyve` warns once
+    /// and compiles the tool as before.
+    #[test]
+    fn a_bad_checksum_falls_back_to_compiling() {
+        let dir = temp();
+        let (result, heard) = install(&dir, "echo 1.0\necho dev\n", true, true);
+        let (tool, stages) = ready(result);
+        assert_eq!(tool.name, "hyve-orbic");
+        assert_eq!(stages, ["dev"]);
+        assert!(dir.join("compiled").exists(), "compiled");
+        let warnings: Vec<&String> = heard.iter().filter(|l| l.starts_with("Warn ")).collect();
+        assert_eq!(warnings.len(), 1, "{heard:?}");
+        assert!(
+            warnings[0].starts_with("Warn could not download orbic-cli 1.0: ")
+                && warnings[0].contains("has SHA-256")
+                && warnings[0].ends_with("; compiling it instead"),
+            "{heard:?}"
+        );
+        assert!(
+            heard
+                .iter()
+                .any(|l| l.starts_with("Info installing orbic-cli 1.0 once, into ")),
+            "{heard:?}"
+        );
+        assert_eq!(
+            heard.last().map(String::as_str),
+            Some("done orbic-cli 1.0 installed")
+        );
+    }
+
+    /// A downloaded program that is another version is taken out again
+    /// before `cargo install` (which would refuse to replace it).
+    #[test]
+    fn a_downloaded_program_of_another_version_is_compiled_instead() {
+        let dir = temp();
+        let (result, heard) = install(&dir, "echo 0.9\necho dev\n", false, true);
+        ready(result);
+        assert!(dir.join("compiled").exists(), "compiled");
+        assert!(
+            heard.iter().any(|l| l
+                == "Warn could not download orbic-cli 1.0: the downloaded `hyve-orbic` is orbic 0.9, not 1.0; compiling it instead"),
+            "{heard:?}"
+        );
     }
 }

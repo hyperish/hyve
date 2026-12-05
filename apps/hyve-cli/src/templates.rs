@@ -891,6 +891,72 @@ mod tests {
         );
     }
 
+    /// The fullstack server leaves serge out: serge is behind the default
+    /// `ui` feature, the server is declared without the default features,
+    /// and everything that uses serge (and the UI's executable) needs `ui`.
+    #[test]
+    fn the_fullstack_server_does_not_compile_serge() {
+        for platforms in every_choice() {
+            let files = render("fullstack", "my-app", platforms);
+            let manifest = file(&files, "Cargo.toml").unwrap();
+            let why = format!("{platforms:?}:\n{manifest}");
+            for line in [
+                "default = [\"ui\"]\n",
+                "ui = [\"dep:serge\"]\n",
+                &format!("serge = {{ version = \"={SERGE}\", optional = true }}\n"),
+            ] {
+                assert!(manifest.contains(line), "{line}: {why}");
+            }
+            let server = manifest
+                .split("[package.metadata.orbic.server]\n")
+                .nth(1)
+                .and_then(|rest| rest.split("\n[").next())
+                .unwrap();
+            assert!(
+                server.lines().any(|l| l == "default-features = false"),
+                "{why}"
+            );
+            assert_eq!(
+                manifest.contains(
+                    "[[bin]]\nname = \"my-app\"\npath = \"src/main.rs\"\nrequired-features = [\"ui\"]\n"
+                ),
+                file(&files, "src/main.rs").is_some(),
+                "{why}"
+            );
+            // `hyve build` still reads the release profile (`page_size`).
+            assert!(
+                crate::manifest::keys_under(manifest, "profile.release").is_ok(),
+                "{why}"
+            );
+            // Every item that names serge is behind `ui`.
+            for path in ["src/lib.rs", "src/notes.rs"] {
+                let lines: Vec<&str> = file(&files, path).unwrap().lines().collect();
+                for (i, line) in lines.iter().enumerate() {
+                    let item = [
+                        "use serge::",
+                        "use std::sync::Arc",
+                        "use hyve::api::",
+                        "pub fn app(",
+                        "pub fn start(",
+                        "fn android_main(",
+                        "pub fn Notes(",
+                    ]
+                    .iter()
+                    .any(|start| line.starts_with(start));
+                    if !item {
+                        continue;
+                    }
+                    let gated = lines[..i]
+                        .iter()
+                        .rev()
+                        .take_while(|l| l.starts_with("#["))
+                        .any(|l| l.starts_with("#[cfg(") && l.contains("feature = \"ui\""));
+                    assert!(gated, "{path}: `{line}` needs `ui` ({platforms:?})");
+                }
+            }
+        }
+    }
+
     /// A UI app that runs only on a phone has nothing for `hyve dev` to
     /// start, and its README does not send anyone there.
     #[test]

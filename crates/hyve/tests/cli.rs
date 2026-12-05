@@ -2025,6 +2025,87 @@ features = ["server"]
     );
 }
 
+/// A server declared with `default-features = false` (the fullstack
+/// template's, so that it compiles no serge) is built without the package's
+/// default features, while the app keeps them. Any other value is an error
+/// that names the key, and `default_features` is one that names the right
+/// spelling.
+#[test]
+fn build_builds_a_server_without_default_features_when_declared() {
+    let manifest = |default_features: &str| {
+        format!(
+            r#"
+[package]
+name = "notes-app"
+version = "0.1.0"
+edition = "2024"
+[workspace]
+[features]
+default = ["ui"]
+ui = []
+server = []
+[[bin]]
+name = "notes-app-server"
+path = "src/bin/server.rs"
+required-features = ["server"]
+[[bin]]
+name = "notes-app"
+path = "src/main.rs"
+required-features = ["ui"]
+[package.metadata.orbic.server]
+bin = "notes-app-server"
+features = ["server"]
+default-features = {default_features}
+"#
+        )
+    };
+    let d = temp(&[
+        ("Cargo.toml", &manifest("false")),
+        ("src/lib.rs", ""),
+        (
+            "src/main.rs",
+            "#[cfg(not(feature = \"ui\"))] compile_error!(\"the app was built without ui\");\nfn main() {}",
+        ),
+        (
+            "src/bin/server.rs",
+            "#[cfg(feature = \"ui\")] compile_error!(\"the server was built with ui\");\n#[cfg(not(feature = \"server\"))] compile_error!(\"no server feature\");\nfn main() {}",
+        ),
+    ]);
+    let o = hyve(&d, &["build", "--debug"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    for name in ["notes-app-server", "notes-app"] {
+        let exe = d
+            .join("target/debug")
+            .join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+        assert!(exe.is_file(), "{name}");
+    }
+
+    std::fs::write(d.join("Cargo.toml"), manifest("\"no\"")).unwrap();
+    let o = hyve(&d, &["build", "--debug"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains(
+            "`notes-app`'s `[package.metadata.orbic.server] default-features` must be `true` or `false`"
+        ),
+        "{}",
+        stderr(&o)
+    );
+
+    std::fs::write(
+        d.join("Cargo.toml"),
+        manifest("false").replace("default-features", "default_features"),
+    )
+    .unwrap();
+    let o = hyve(&d, &["build", "--debug"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o)
+            .contains("`notes-app` declares `default_features`; the key is `default-features`"),
+        "{}",
+        stderr(&o)
+    );
+}
+
 #[test]
 fn codegen_without_frameworks_has_nothing_to_do() {
     let d = crate_dir("plain", "");

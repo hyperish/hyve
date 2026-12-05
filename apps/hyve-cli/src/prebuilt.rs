@@ -21,17 +21,42 @@ struct Publisher {
     programs: &'static [&'static str],
 }
 
-const PUBLISHERS: &[Publisher] = &[Publisher {
-    package: "wasm-bindgen-cli",
-    url: "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/{version}/wasm-bindgen-{version}-{target}.tar.gz",
-    folder: "wasm-bindgen-{version}-{target}",
-    programs: &["wasm-bindgen", "wasm-bindgen-test-runner", "wasm2es6js"],
-}];
+const PUBLISHERS: &[Publisher] = &[
+    Publisher {
+        package: "wasm-bindgen-cli",
+        url: "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/{version}/wasm-bindgen-{version}-{target}.tar.gz",
+        folder: "wasm-bindgen-{version}-{target}",
+        programs: &["wasm-bindgen", "wasm-bindgen-test-runner", "wasm2es6js"],
+    },
+    // The frameworks' tools, from the binaries workflow of each repository:
+    // a gzip tar for every target of `here` (Windows too), one folder
+    // holding the program and LICENSE, and a `SHA256SUMS` beside them, all
+    // assets of the GitHub release `v<version>`.
+    Publisher {
+        package: "orbic-cli",
+        url: "https://github.com/hyperish/orbic/releases/download/v{version}/orbic-cli-{version}-{target}.tar.gz",
+        folder: "orbic-cli-{version}-{target}",
+        programs: &["hyve-orbic"],
+    },
+    Publisher {
+        package: "serge-cli",
+        url: "https://github.com/hyperish/serge/releases/download/v{version}/serge-cli-{version}-{target}.tar.gz",
+        folder: "serge-cli-{version}-{target}",
+        programs: &["hyve-serge"],
+    },
+];
 
 /// `(package, version, target, SHA-256 of the archive)`. Each was
 /// downloaded and hashed when it was added, and matched the publisher's
 /// own `.sha256sum` (2026-12-03). The `wasm-bindgen-cli` entries are for the
 /// version the templates pin ([`crate::templates::WASM_BINDGEN`]).
+///
+/// `orbic-cli` and `serge-cli` have none yet, so they are compiled. Their
+/// entries are filled at release time from the `SHA256SUMS` of their
+/// repositories' binaries workflow: `orbic` and `serge` depend on `hyve
+/// =<version>`, so `hyve` is published first, and the binaries are built
+/// from the release PRs' heads before it. The very same files (not a
+/// rebuild) are attached to the `v<version>` releases after tagging.
 const ARCHIVES: &[(&str, &str, &str, &str)] = &[
     (
         "wasm-bindgen-cli",
@@ -92,10 +117,21 @@ pub(crate) struct Archive {
 /// carries its checksum.
 pub(crate) fn archive(package: &str, version: &str) -> Option<Archive> {
     let target = here()?;
-    let publisher = PUBLISHERS.iter().find(|p| p.package == package)?;
     let &(_, _, _, sha256) = ARCHIVES
         .iter()
         .find(|(p, v, t, _)| *p == package && *v == version && *t == target)?;
+    published(package, version, target, sha256)
+}
+
+/// The archive `package`'s publisher releases of `version` for `target`,
+/// whose SHA-256 is `sha256`.
+fn published(
+    package: &str,
+    version: &str,
+    target: &'static str,
+    sha256: &'static str,
+) -> Option<Archive> {
+    let publisher = PUBLISHERS.iter().find(|p| p.package == package)?;
     let fill = |s: &str| s.replace("{version}", version).replace("{target}", target);
     Some(Archive {
         target,
@@ -173,6 +209,15 @@ impl Fetcher {
         stop: &dyn Fn() -> bool,
     ) -> Result<(), String> {
         let file = work.join("archive.tar.gz");
+        // A download that stays under 1 KB/s for 15 seconds ends (curl's
+        // exit 28, a timeout) and falls back to `cargo install`; one that
+        // stalls from the start ends 15 seconds after it connected (the
+        // connect takes up to 10). `--retry` retries timeouts too, so it may
+        // only start a retry in the first 10 seconds: a quick HTTP 408, 429,
+        // 500, 502, 503 or 504 is still retried, but a stall, or a connect
+        // that used its whole 10 seconds, is not (each retry would cost that
+        // wait again; with `--max-time` alone, which counts each attempt, one
+        // download could cost 3 × 300).
         let mut curl = own_group(&mut Command::new(&self.curl))
             .args(["--fail", "--silent", "--show-error", "--location"])
             .args(["--proto", "=https", "--proto-redir", "=https"])
@@ -181,8 +226,14 @@ impl Fetcher {
                 "10",
                 "--max-time",
                 "300",
+                "--speed-limit",
+                "1024",
+                "--speed-time",
+                "15",
                 "--retry",
                 "2",
+                "--retry-max-time",
+                "10",
             ])
             .arg("--output")
             .arg(&file)
@@ -269,7 +320,8 @@ impl Fetcher {
 /// which reaches every process of `hyve`'s group, does not end it: a
 /// download is stopped by `hyve` (see [`Fetcher::install_until`]), which can
 /// then tell a stop from a failure. If `hyve` is killed outright, `curl`
-/// still ends at its `--max-time`.
+/// still ends at its `--max-time`, or sooner when the download stalls
+/// (`--speed-time`).
 pub(crate) fn own_group(cmd: &mut Command) -> &mut Command {
     #[cfg(unix)]
     {
@@ -298,20 +350,23 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// The targets `here` names.
+    const TARGETS: [&str; 5] = [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-musl",
+        "aarch64-unknown-linux-musl",
+        "x86_64-pc-windows-msvc",
+    ];
 
     /// Every archive `hyve` carries is one the templates' versions use, and
     /// every target `here` names has one.
     #[test]
     fn the_templates_wasm_bindgen_has_an_archive_for_every_target() {
-        for target in [
-            "aarch64-apple-darwin",
-            "x86_64-apple-darwin",
-            "x86_64-unknown-linux-musl",
-            "aarch64-unknown-linux-musl",
-            "x86_64-pc-windows-msvc",
-        ] {
+        for target in TARGETS {
             assert!(
                 ARCHIVES.iter().any(|(p, v, t, _)| *p == "wasm-bindgen-cli"
                     && *v == crate::templates::WASM_BINDGEN
@@ -344,6 +399,96 @@ mod tests {
         assert!(archive("orbic-cli", "0.1.2").is_none());
     }
 
+    /// `<package> <version> <target>` for each target `here` names that a
+    /// `(package, version)` of `rows` has no archive for.
+    fn incomplete(rows: &[(&str, &str, &str, &str)]) -> Vec<String> {
+        let mut missing = Vec::new();
+        for (package, version, _, _) in rows {
+            for target in TARGETS {
+                let row = format!("{package} {version} {target}");
+                if !rows
+                    .iter()
+                    .any(|(p, v, t, _)| p == package && v == version && *t == target)
+                    && !missing.contains(&row)
+                {
+                    missing.push(row);
+                }
+            }
+        }
+        missing
+    }
+
+    /// The tools with rows in `rows` but none for the version the
+    /// templates pin.
+    fn unpinned(rows: &[(&str, &str, &str, &str)]) -> Vec<&'static str> {
+        [
+            ("wasm-bindgen-cli", crate::templates::WASM_BINDGEN),
+            ("orbic-cli", crate::templates::ORBIC),
+            ("serge-cli", crate::templates::SERGE),
+        ]
+        .into_iter()
+        .filter(|(package, pinned)| {
+            rows.iter().any(|(p, ..)| p == package)
+                && !rows.iter().any(|(p, v, ..)| p == package && v == pinned)
+        })
+        .map(|(package, _)| package)
+        .collect()
+    }
+
+    /// A version `hyve` carries any archive of has one for every target
+    /// `here` names, so no machine compiles what another downloads. A tool
+    /// with archives has one of the version the templates pin, so a new
+    /// project downloads it; rows of older versions may stay, so that
+    /// older projects still download theirs.
+    #[test]
+    fn every_version_with_an_archive_has_all_five_and_the_templates_one() {
+        assert_eq!(incomplete(ARCHIVES), Vec::<String>::new());
+        assert_eq!(unpinned(ARCHIVES), Vec::<&str>::new());
+
+        // What the two catch, on rows made up for it.
+        let sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let all = |package, version| TARGETS.map(|target| (package, version, target, sha256));
+        let mut rows = all("orbic-cli", crate::templates::ORBIC).to_vec();
+        rows.extend(all("orbic-cli", "0.0.1"));
+        rows.extend(all("serge-cli", crate::templates::SERGE));
+        assert_eq!(incomplete(&rows), Vec::<String>::new());
+        assert_eq!(unpinned(&rows), Vec::<&str>::new());
+        rows.retain(|&(p, v, t, _)| (p, v, t) != ("orbic-cli", "0.0.1", TARGETS[4]));
+        assert_eq!(
+            incomplete(&rows),
+            [format!("orbic-cli 0.0.1 {}", TARGETS[4])]
+        );
+        let old = all("serge-cli", "0.0.1");
+        assert_eq!(incomplete(&old), Vec::<String>::new());
+        assert_eq!(unpinned(&old), ["serge-cli"]);
+    }
+
+    /// `orbic-cli` and `serge-cli` come from where their repositories'
+    /// binaries workflow puts them: `<package>-<version>-<target>.tar.gz`
+    /// on the GitHub release `v<version>`, holding the program in a folder
+    /// of the same name.
+    #[test]
+    fn the_frameworks_tools_are_where_their_releases_put_them() {
+        let sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        for (package, repo, program) in [
+            ("orbic-cli", "orbic", "hyve-orbic"),
+            ("serge-cli", "serge", "hyve-serge"),
+        ] {
+            for target in TARGETS {
+                let a = published(package, "0.1.4", target, sha256).unwrap();
+                assert_eq!(
+                    a.url,
+                    format!(
+                        "https://github.com/hyperish/{repo}/releases/download/v0.1.4/{package}-0.1.4-{target}.tar.gz"
+                    )
+                );
+                assert_eq!(a.folder, format!("{package}-0.1.4-{target}"));
+                assert_eq!(a.programs, [program]);
+            }
+        }
+        assert!(published("cargo-nothing", "1.0.0", TARGETS[0], sha256).is_none());
+    }
+
     #[test]
     fn sha256_is_lower_case_hex() {
         assert_eq!(
@@ -352,13 +497,16 @@ mod tests {
         );
     }
 
+    /// A fake publisher, for the tests of what downloads (here and
+    /// `dev::tools`).
     #[cfg(unix)]
-    mod unix {
+    pub(crate) mod unix {
         use super::super::*;
         use std::os::unix::fs::PermissionsExt;
         use std::sync::atomic::{AtomicU32, Ordering};
 
-        fn temp() -> PathBuf {
+        /// A new empty folder.
+        pub(crate) fn temp() -> PathBuf {
             static NEXT: AtomicU32 = AtomicU32::new(0);
             let dir = std::env::temp_dir().join(format!(
                 "hyve-prebuilt-{}-{}",
@@ -370,7 +518,7 @@ mod tests {
             dir
         }
 
-        fn script(path: &Path, body: &str) {
+        pub(crate) fn script(path: &Path, body: &str) {
             std::fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
@@ -378,10 +526,20 @@ mod tests {
         /// An archive like the publisher's, a `curl` that serves it from
         /// disk (and logs what it was asked), and an archive entry for it.
         fn served(dir: &Path, programs: &'static [&'static str]) -> (Fetcher, Archive) {
+            served_with(dir, programs, &|p| format!("echo {p} 1.0\n"))
+        }
+
+        /// [`served`], each program a script with `body(program)` as its
+        /// text. The archive is `dir/tool.tar.gz`.
+        pub(crate) fn served_with(
+            dir: &Path,
+            programs: &'static [&'static str],
+            body: &dyn Fn(&str) -> String,
+        ) -> (Fetcher, Archive) {
             let src = dir.join("src/tool-1.0-here");
             std::fs::create_dir_all(&src).unwrap();
             for p in programs {
-                script(&src.join(p), &format!("echo {p} 1.0\n"));
+                script(&src.join(p), &body(p));
             }
             std::fs::write(src.join("README.md"), "not a program").unwrap();
             let tgz = dir.join("tool.tar.gz");
@@ -421,6 +579,24 @@ mod tests {
             )
         }
 
+        /// [`served_with`] over a network that answers only after `secs`
+        /// seconds: the `curl` waits that long before it serves.
+        pub(crate) fn served_late(
+            dir: &Path,
+            programs: &'static [&'static str],
+            body: &dyn Fn(&str) -> String,
+            secs: u32,
+        ) -> (Fetcher, Archive) {
+            let (mut fetcher, archive) = served_with(dir, programs, body);
+            let late = dir.join("late-curl");
+            script(
+                &late,
+                &format!("sleep {secs}\nexec '{}' \"$@\"\n", fetcher.curl.display()),
+            );
+            fetcher.curl = late;
+            (fetcher, archive)
+        }
+
         #[test]
         fn installs_the_programs_of_a_checked_archive() {
             let dir = temp();
@@ -443,6 +619,11 @@ mod tests {
             assert!(log.contains("--fail"), "{log}");
             assert!(log.contains("--proto =https --proto-redir =https"), "{log}");
             assert!(log.contains(&archive.url), "{log}");
+            // A stall ends within seconds, and is not retried.
+            assert!(
+                log.contains("--speed-limit 1024 --speed-time 15 --retry 2 --retry-max-time 10"),
+                "{log}"
+            );
 
             // Taken out again, for a `cargo install` into the same folder.
             archive.remove_from(&root);

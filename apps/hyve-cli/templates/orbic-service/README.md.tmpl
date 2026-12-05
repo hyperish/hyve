@@ -13,7 +13,9 @@ Tables are created by the `.sql` files in `migrations/`, applied in name
 order.
 
 The first `hyve dev` installs orbic's tool if it is missing: `orbic-cli`
-{{orbic}}, compiled from source into `hyve-tools` in Cargo's home
-(`~/.cargo`), not onto your `PATH`. `hyve dev --no-install` installs
-nothing and says what is missing. To install it yourself:
+{{orbic}}, downloaded already built from its GitHub release when `hyve`
+carries that archive's SHA-256 for your machine and compiled from source
+otherwise, into `hyve-tools` in Cargo's home (`~/.cargo`), not onto your
+`PATH`. `hyve dev --no-install` installs nothing and says what is missing.
+To install it yourself:
 `cargo install orbic-cli --version {{orbic}}`.
