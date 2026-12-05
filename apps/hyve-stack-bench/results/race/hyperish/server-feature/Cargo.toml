@@ -1,0 +1,12 @@
+# `hyve build` runs `cargo build --workspace --release` without features, so
+# the `notes-server` bin (`required-features = ["server"]`) would be skipped.
+# This member turns `notes/server` on for workspace builds only; the page's
+# wasm build selects `-p notes` alone and never sees it.
+[package]
+name = "notes-server-feature"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+notes = { path = "..", features = ["server"] }

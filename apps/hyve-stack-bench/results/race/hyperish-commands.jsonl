@@ -1,0 +1,13 @@
+{"at":"2026-12-03T02:31:30.031Z","cwd":"$WORK/race/hyperish","command":"hyve init notes --template fullstack","exit":0,"signal":null,"seconds":0.007}
+{"at":"2026-12-03T02:34:21.881Z","cwd":"$WORK/race/hyperish/notes","command":"hyve test","exit":101,"signal":null,"seconds":20.469}
+{"at":"2026-12-03T02:34:55.633Z","cwd":"$WORK/race/hyperish/notes","command":"hyve test","exit":0,"signal":null,"seconds":3.457}
+{"at":"2026-12-03T02:35:22.812Z","cwd":"$WORK/race/hyperish","command":"node harness/accept.mjs http://127.0.0.1:8080/ --limit 20","exit":0,"signal":null,"seconds":0.725}
+{"at":"2026-12-03T02:35:02.931Z","cwd":"$WORK/race/hyperish/notes","command":"hyve dev --web","exit":null,"signal":"SIGINT","seconds":43.289}
+{"at":"2026-12-03T02:35:54.313Z","cwd":"$WORK/race/hyperish/notes","command":"hyve build","exit":0,"signal":null,"seconds":36.941}
+{"at":"2026-12-03T02:39:25.833Z","cwd":"$WORK/race/hyperish/notes","command":"hyve build","exit":0,"signal":null,"seconds":29.312}
+{"at":"2026-12-03T02:40:00.604Z","cwd":"$WORK/race/hyperish/notes","command":"hyve build","exit":0,"signal":null,"seconds":1.559}
+{"at":"2026-12-03T02:40:02.248Z","cwd":"$WORK/race/hyperish/notes","command":"hyve test","exit":0,"signal":null,"seconds":3.702}
+{"at":"2026-12-03T02:40:15.516Z","cwd":"$WORK/race/hyperish/notes","command":"target/release/notes-server","exit":0,"signal":null,"seconds":1.004}
+{"at":"2026-12-03T02:40:17.620Z","cwd":"$WORK/race/hyperish/notes","command":"target/release/notes-server","exit":0,"signal":null,"seconds":0.996}
+{"at":"2026-12-03T02:40:27.263Z","cwd":"$WORK/race/hyperish","command":"node harness/accept.mjs http://127.0.0.1:8080/ --limit 20","exit":0,"signal":null,"seconds":0.586}
+{"at":"2026-12-03T02:40:24.256Z","cwd":"$WORK/race/hyperish/notes","command":"hyve dev --web","exit":null,"signal":"SIGINT","seconds":8.849}

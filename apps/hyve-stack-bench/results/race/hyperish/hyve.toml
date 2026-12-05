@@ -1,0 +1,11 @@
+[serge]
+# `hyve dev --web` serves the page and forwards `/v1` here (the backend,
+# which listens on `APP_ADDR`, default 127.0.0.1:4617).
+api_proxy = "http://127.0.0.1:4617/v1"
+
+[orbic]
+# The database engine `sql!` queries are checked against.
+dialect = "sqlite"
+# Where the backend keeps its data. `hyve dev` gives it a local database
+# instead (HYPERISH_ORBIC_DATABASE_URL wins over this line).
+database_url = "sqlite:notes.sqlite?mode=rwc"

@@ -1,0 +1,27 @@
+{
+  "start": "2026-12-03T02:31:00.888Z",
+  "agents": {
+    "hyperish": {
+      "done": "2026-12-03T02:40:35.000Z",
+      "wallSeconds": 574,
+      "firstAcceptedSeconds": 263,
+      "commands": 13,
+      "nonZeroExit": [
+        "hyve test → 101"
+      ],
+      "stoppedBySignal": 2
+    },
+    "bun": {
+      "done": "2026-12-03T02:37:36.000Z",
+      "wallSeconds": 395,
+      "firstAcceptedSeconds": 279,
+      "commands": 22,
+      "nonZeroExit": [
+        "bun run build → 1",
+        "bun run build → 1",
+        "node harness/accept.mjs http://127.0.0.1:4627/ --limit 20 → 1"
+      ],
+      "stoppedBySignal": 3
+    }
+  }
+}

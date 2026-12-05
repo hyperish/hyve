@@ -1,0 +1,74 @@
+[package]
+name = "notes"
+version = "0.1.0"
+edition = "2024"
+publish = false
+default-run = "notes"
+
+[workspace]
+members = ["server-feature"]
+
+[features]
+cache-redis = ["server"]
+## Compiles the `#[server]` function bodies and the orbic backend (the
+## server binary). Without it (browser, desktop) only call stubs remain.
+server = ["orbic/server", "dep:tokio"]
+
+# The browser build is the library (`cdylib`); the desktop app is
+# `src/main.rs`; the backend is `src/bin/server.rs`.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "notes-server"
+path = "src/bin/server.rs"
+required-features = ["server"]
+
+[dependencies]
+hyve = { version = "=0.1.2", default-features = false }
+orbic = { version = "=0.1.2", default-features = false }
+serge = "=0.1.2"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.130"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { version = "1", optional = true, features = ["macros", "net", "rt-multi-thread", "signal"] }
+
+[dev-dependencies]
+hyve = { version = "=0.1.2", default-features = false, features = ["test"] }
+
+# `hyve dev --web` bundles this package for the browser.
+[package.metadata.serge]
+web = true
+export = "notes"
+
+[package.metadata.packager]
+identifier = "org.example.notes"
+binaries = [{ path = "notes", main = true }]
+
+# `hyve dev` builds and runs the backend, gives it a local database, and
+# restarts it when a source changes.
+[package.metadata.orbic.server]
+cache_features = ["cache-redis", "orbic/cache-redis"]
+bin = "notes-server"
+features = ["server"]
+
+[package.metadata.android]
+package = "org.example.notes"
+build_targets = ["aarch64-linux-android"]
+
+[package.metadata.android.sdk]
+min_sdk_version = 26
+target_sdk_version = 35
+
+[package.metadata.android.application]
+label = "notes"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.INTERNET"
+
+[package.metadata.ios]
+project = "ios/App.xcodeproj"
+scheme = "App"
+export_options = "ios/ExportOptions.plist"
