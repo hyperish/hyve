@@ -642,15 +642,24 @@ try:
         for row in rows[1:]:
             assert row == "" or row[0] in "│└ ", (cols, row, shown)
         said = re.sub(r"\s+", " ", " ".join(rows))
-        # orbic-cli and serge-cli are built; wasm-bindgen-cli is downloaded
-        # where hyve carries its archive (src/prebuilt.rs `here`), and built
-        # elsewhere.
+        # On the machines src/prebuilt.rs `here` names, wasm-bindgen-cli is
+        # downloaded (hyve carries its archive), and so are orbic-cli and
+        # serge-cli from 0.1.4 on (signed releases), even before the
+        # release's archives are attached. Elsewhere all three are built.
         downloads = (platform.system(), platform.machine()) in {
             ("Darwin", "arm64"), ("Darwin", "x86_64"), ("Linux", "x86_64"),
             ("Linux", "aarch64"), ("Windows", "AMD64")}
-        built = 2 if downloads else 3
-        assert f"The first hyve dev builds the {built} tools" in said, shown
-        assert "hyve dev --no-install" in said, shown
+        templates = open(os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "..", "src", "templates.rs")).read()
+        def signed(tool):
+            pin = re.search(rf'const {tool}: &str = "(\d+)\.(\d+)\.(\d+)";', templates)
+            return tuple(map(int, pin.groups())) >= (0, 1, 4)
+        built = 3 if not downloads else sum(not signed(t) for t in ("ORBIC", "SERGE"))
+        if built:
+            assert f"The first hyve dev builds the {built} tool" in said, shown
+            assert "hyve dev --no-install" in said, shown
+        else:
+            assert "The first hyve dev builds" not in said, shown
         assert all("hyve de" not in row or "hyve dev" in row for row in rows), shown
         if cols == 40:
             assert "monorepo: web, api, shared" in said, shown

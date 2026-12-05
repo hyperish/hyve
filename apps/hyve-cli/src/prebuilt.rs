@@ -80,13 +80,19 @@ const PUBLISHERS: &[Publisher] = &[
 /// The public halves (raw 32 bytes, in hex) of the Ed25519 keys whose
 /// signature on a release's `SHA256SUMS` lets `hyve` download the
 /// frameworks' tools. The binaries workflow of `orbic` and `serge` signs
-/// with the private half, which exists only in the GitHub secret
-/// `HYVE_TOOLS_SIGNING_KEY` of both repositories (made 2026-12-05, with no
-/// other copy; decision record #7). A new key goes in here, beside the old
-/// one, before releases are signed with it, and a leaked one comes out.
-/// With none, the tools are compiled.
+/// with the private half, which exists only as the secret
+/// `HYVE_TOOLS_SIGNING_KEY` of both repositories' GitHub environment
+/// `release`, which only `main` may use (made 2026-12-05, with no other
+/// copy; decision record #7).
+///
+/// A new key goes in here, beside the old one, before releases are signed
+/// with it (then the secret and the workflows' `PUBLIC_KEY` change). A
+/// release carries one signature, so a `hyve` from before the new key
+/// compiles what the new key signs. A leaked key comes out, but every
+/// `hyve` already installed keeps trusting it. With none, the tools are
+/// compiled.
 const HYPERISH_KEYS: &[&str] =
-    &["8ff7e5818d2b01b5b80601cbdf35499736c8d41974454b9ead55f4a33a6fa308"];
+    &["251e301bb1393894fb77a052007d4b7a3523362787385963934831f7bc9326a5"];
 
 /// `(package, version, target, SHA-256 of the archive)`, for the
 /// publishers checked by [`Trust::Table`]. Each was downloaded and hashed
@@ -334,32 +340,30 @@ impl Fetcher {
         // that used its whole 10 seconds, is not (each retry would cost that
         // wait again; with `--max-time` alone, which counts each attempt, one
         // download could cost 3 × 300).
-        // `--fail-early`: with several addresses, curl otherwise goes on
-        // after a failed one and exits with the last one's status.
         let mut command = Command::new(&self.curl);
         let curl = own_group(&mut command);
-        curl.args([
-            "--fail",
-            "--fail-early",
-            "--silent",
-            "--show-error",
-            "--location",
-        ])
-        .args(["--proto", "=https", "--proto-redir", "=https"])
-        .args([
-            "--connect-timeout",
-            "10",
-            "--max-time",
-            "300",
-            "--speed-limit",
-            "1024",
-            "--speed-time",
-            "15",
-            "--retry",
-            "2",
-            "--retry-max-time",
-            "10",
-        ]);
+        curl.args(["--fail", "--silent", "--show-error", "--location"]);
+        // With several addresses, curl otherwise goes on after a failed one
+        // and exits with the last one's status. Only then: a curl older than
+        // 7.52 does not know the option, and one address needs none.
+        if fetch.len() > 1 {
+            curl.arg("--fail-early");
+        }
+        curl.args(["--proto", "=https", "--proto-redir", "=https"])
+            .args([
+                "--connect-timeout",
+                "10",
+                "--max-time",
+                "300",
+                "--speed-limit",
+                "1024",
+                "--speed-time",
+                "15",
+                "--retry",
+                "2",
+                "--retry-max-time",
+                "10",
+            ]);
         for (url, path) in &fetch {
             curl.arg("--output").arg(path).arg(url);
         }
@@ -492,7 +496,7 @@ fn signed_sha256(
     name: &str,
     keys: &[&str],
 ) -> Result<String, String> {
-    /// A list of five archives is under 500 bytes.
+    /// A list of five archives is well under 1 KiB (562 bytes at 0.1.4).
     const MAX_SUMS: u64 = 64 * 1024;
     let size = |path: &Path| {
         std::fs::metadata(path)
@@ -770,7 +774,8 @@ pub(crate) mod tests {
     /// The key `hyve` carries is the one the binaries workflow signs with:
     /// this signature was made by that key when it was generated
     /// (2026-12-05), with `openssl pkeyutl -sign -rawin` as the workflow
-    /// runs it (Ed25519 signatures do not depend on the OpenSSL version).
+    /// runs it (OpenSSL 4.1.1; Ed25519 signatures are deterministic, so the
+    /// version does not matter).
     #[test]
     fn the_hyperish_key_verifies_what_openssl_signs() {
         for key in HYPERISH_KEYS {
@@ -783,8 +788,8 @@ pub(crate) mod tests {
         }
         let message = b"hyperish key check\n";
         let signature = unhex(
-            "1956692b735a6369b37fd7fe141ab6c56770041cedb491b19953e01cd2e24710\
-             3af55f765c815d21e0d8e286b8b874e8157c313d8c92cd5b71300d5b596fda0e",
+            "ebcf605dafcbefc118bd9961aca1bfa87abe1ba48301295f956688c237b932f0\
+             53d44759e150a596b00da98da5a50ed95ad73f64b0ce89c7d5be82d82d2c9603",
         )
         .unwrap();
         assert!(verified(HYPERISH_KEYS, message, &signature));
@@ -1037,6 +1042,8 @@ pub(crate) mod tests {
             // Over HTTPS only, failing on an HTTP error.
             let log = std::fs::read_to_string(dir.join("curl.log")).unwrap();
             assert!(log.contains("--fail"), "{log}");
+            // One address: the command line of 0.1.3, which an old curl runs.
+            assert!(!log.contains("--fail-early"), "{log}");
             assert!(log.contains("--proto =https --proto-redir =https"), "{log}");
             assert!(log.contains(&archive.url), "{log}");
             // A stall ends within seconds, and is not retried.
@@ -1076,7 +1083,7 @@ pub(crate) mod tests {
             // the first that fails.
             let log = std::fs::read_to_string(dir.join("curl.log")).unwrap();
             assert_eq!(log.lines().count(), 1, "{log}");
-            assert!(log.contains("--fail --fail-early"), "{log}");
+            assert!(log.contains("--fail-early"), "{log}");
             let at = |url: &str| log.find(url).unwrap_or_else(|| panic!("{url}: {log}"));
             assert!(at("example.invalid/SHA256SUMS.sig") < at("example.invalid/SHA256SUMS "));
             assert!(at("example.invalid/SHA256SUMS ") < at("example.invalid/tool-1.0-here.tar.gz"));

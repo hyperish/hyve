@@ -1150,9 +1150,10 @@ fn ask_inside(
 
 /// How many of the tools the first `hyve dev` of this project needs are
 /// neither in `hyve`'s own folder nor on `PATH` and are to be compiled. A
-/// tool is downloaded where `hyve` carries its archive for this machine
-/// (`prebuilt`), so it does not count there. Only looks at folders; it runs
-/// nothing.
+/// tool [`crate::prebuilt::archive`] names an archive of for this machine
+/// (one whose SHA-256 `hyve` carries, or a signed release from 0.1.4 on) is
+/// downloaded, so it does not count, even when that release's archives are
+/// not attached yet. Only looks at folders; it runs nothing.
 fn missing_tools(template: &str, platforms: Platforms) -> usize {
     let Some(kept) = crate::workspace::tools_dir() else {
         return 0;

@@ -2614,10 +2614,12 @@ fn telling_tool(folder: &Path, framework: &str, version: &str) {
 #[cfg(unix)]
 #[test]
 fn dev_installs_the_framework_tools_it_lacks() {
-    let d = registry_workspace("0.1.0", Some("0.2.0"));
+    // Both below 0.1.4, the first release with signed archives: nothing is
+    // downloaded, and no request leaves the machine.
+    let d = registry_workspace("0.1.0", Some("0.1.1"));
     let bin = d.join("bin");
     telling_tool(&d.join("would-install"), "orbic", "0.1.0");
-    telling_tool(&d.join("would-install"), "serge", "0.2.0");
+    telling_tool(&d.join("would-install"), "serge", "0.1.1");
 
     let run = hyve_installing(&d, &bin, &["dev", "--web"]);
     let e = stderr(&run.output);
@@ -2630,12 +2632,12 @@ fn dev_installs_the_framework_tools_it_lacks() {
         installs,
         [
             format!("install orbic-cli --version =0.1.0 --locked --root {tools}/orbic-cli-0.1.0"),
-            format!("install serge-cli --version =0.2.0 --locked --root {tools}/serge-cli-0.2.0"),
+            format!("install serge-cli --version =0.1.1 --locked --root {tools}/serge-cli-0.1.1"),
         ]
     );
     for line in [
         format!("hyve: installing orbic-cli 0.1.0 into {tools}/orbic-cli-0.1.0"),
-        format!("hyve: installing serge-cli 0.2.0 into {tools}/serge-cli-0.2.0"),
+        format!("hyve: installing serge-cli 0.1.1 into {tools}/serge-cli-0.1.1"),
     ] {
         assert!(e.contains(&line), "{e}");
     }
@@ -2646,7 +2648,7 @@ fn dev_installs_the_framework_tools_it_lacks() {
             "orbic dev --web | from {tools}/orbic-cli-0.1.0/bin/hyve-orbic | tools={tools} | install=1\n"
         ),
         format!(
-            "serge dev --web | from {tools}/serge-cli-0.2.0/bin/hyve-serge | tools={tools} | install=1\n"
+            "serge dev --web | from {tools}/serge-cli-0.1.1/bin/hyve-serge | tools={tools} | install=1\n"
         ),
     ] {
         assert!(run.stages.contains(&line), "{}", run.stages);
@@ -2671,7 +2673,7 @@ fn dev_installs_the_framework_tools_it_lacks() {
         codegen.stages,
         format!(
             "orbic codegen | from {tools}/orbic-cli-0.1.0/bin/hyve-orbic | tools={tools} | install=\n\
-             serge codegen | from {tools}/serge-cli-0.2.0/bin/hyve-serge | tools={tools} | install=\n"
+             serge codegen | from {tools}/serge-cli-0.1.1/bin/hyve-serge | tools={tools} | install=\n"
         )
     );
 }
