@@ -19,19 +19,19 @@ use std::path::{Path, PathBuf};
 pub(crate) const TEMPLATES: [&str; 4] = ["fullstack", "serge-app", "orbic-service", "monorepo"];
 
 /// The `hyve` library every template depends on, exactly. It is what the
-/// pinned frameworks require (`orbic` 0.1.3 and `serge` 0.1.3 depend on
-/// `hyve = "=0.1.3"`; registry `orbic-0.1.3/Cargo.toml`), not this CLI's own
+/// pinned frameworks require (`orbic` 0.1.4 and `serge` 0.1.4 depend on
+/// `hyve = "=0.1.4"`; registry `orbic-0.1.4/Cargo.toml`), not this CLI's own
 /// version: a `hyve` command released without them must still write
 /// projects that resolve. Bump it only together with [`ORBIC`] and [`SERGE`].
-pub(crate) const HYVE_LIB: &str = "0.1.3";
+pub(crate) const HYVE_LIB: &str = "0.1.4";
 /// This command's own version, for the header it draws. Templates never
 /// write it.
 pub(crate) const HYVE: &str = env!("CARGO_PKG_VERSION");
 /// The frameworks the templates pin, verified with [`HYVE_LIB`]
 /// (`docs/01-dx-and-dsl.md` §2: the versions a template writes are the ones
 /// tested with that CLI release).
-pub(crate) const ORBIC: &str = "0.1.3";
-pub(crate) const SERGE: &str = "0.1.3";
+pub(crate) const ORBIC: &str = "0.1.4";
+pub(crate) const SERGE: &str = "0.1.4";
 /// serge's `wasm-bindgen`: the CLI that builds the page must match it.
 pub(crate) const WASM_BINDGEN: &str = "0.2.130";
 
@@ -1006,7 +1006,7 @@ mod tests {
     /// resolve.
     #[test]
     fn hyve_lib_matches_the_pinned_frameworks() {
-        assert_eq!(HYVE_LIB, "0.1.3");
+        assert_eq!(HYVE_LIB, "0.1.4");
         assert_eq!(ORBIC, HYVE_LIB);
         assert_eq!(SERGE, HYVE_LIB);
         for t in TEMPLATES {

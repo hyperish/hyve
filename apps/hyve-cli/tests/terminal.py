@@ -158,7 +158,7 @@ try:
     manifest = open(os.path.join(work, "counter", "Cargo.toml")).read()
     assert "web = true" in manifest and "desktop = true" in manifest, manifest
     assert "metadata.ios" not in manifest and "metadata.android" not in manifest, manifest
-    assert 'hyve = { version = "=0.1.3"' in manifest, manifest
+    assert 'hyve = { version = "=0.1.4"' in manifest, manifest
 
     # 2. Enter three times and `n` is the default: a full-stack app for the
     #    web, named my-app, and nothing of a platform nobody chose.
@@ -256,7 +256,7 @@ try:
     root = open(os.path.join(mono, "Cargo.toml")).read()
     assert 'members = [\n    "apps/api",\n    "apps/web",\n    "crates/shared",\n]' in root, root
     assert root.count("[profile") == 1, root
-    assert 'hyve = { version = "=0.1.3"' in root, root
+    assert 'hyve = { version = "=0.1.4"' in root, root
     assert "dev-port = 8080" in open(os.path.join(mono, "apps/web/Cargo.toml")).read()
     assert "server-port = 3000" in open(os.path.join(mono, "apps/api/Cargo.toml")).read()
     meta = subprocess.run(
