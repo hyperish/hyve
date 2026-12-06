@@ -251,6 +251,53 @@ jobs:
           cd "$RUNNER_TEMP"
           hyve init notes-app
           cd notes-app
+          # Whether hyve must download orbic-cli and serge-cli, asked before
+          # `hyve dev` starts and checked after it. hyve fetches the release's
+          # SHA256SUMS.sig first and compiles the tool without it, and
+          # binaries.yml's Attach uploads it last: once it is there, so is
+          # everything hyve needs. Asked after the run instead, a release
+          # attached while `hyve dev` compiled (a tag pushed just before)
+          # would fail this job for nothing. Until then, as in a release pull
+          # request, hyve says it could not download them and compiles them,
+          # and nothing is asked of it. hyve downloads only plain versions
+          # (from 0.1.4 on). The templates pin both exactly, so Cargo.toml
+          # gives the versions. The sibling leg has hyve-serge on PATH already.
+          case "$(uname -m)" in
+            x86_64) target=x86_64-unknown-linux-musl ;;
+            aarch64) target=aarch64-unknown-linux-musl ;;
+            *) echo "no prebuilt archives for $(uname -m)" >&2; exit 1 ;;
+          esac
+          signed=""
+          for tool in orbic serge; do
+            if [[ "$tool" == serge && "$SERGE" == sibling ]]; then continue; fi
+            version=$(sed -nE "s/^$tool = ([{] *version = )?\"=([^\"]+)\".*/\2/p" Cargo.toml)
+            if [[ -z "$version" ]]; then
+              echo "Cargo.toml pins no $tool" >&2
+              exit 1
+            fi
+            if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "hyve downloads no pre-release; $tool $version is not checked here"
+              continue
+            fi
+            release="https://github.com/hyperish/$tool/releases/download/v$version"
+            status=$(curl --silent --show-error --location --retry 3 --connect-timeout 10 --max-time 60 \
+              --output /dev/null --write-out '%{http_code}' "$release/SHA256SUMS.sig")
+            if [[ "$status" == 404 ]]; then
+              echo "$tool v$version has no signed archives yet; hyve compiles $tool-cli, and that is not checked here"
+              continue
+            fi
+            if [[ "$status" != 200 ]]; then
+              echo "GitHub answered $status for $release/SHA256SUMS.sig" >&2
+              exit 1
+            fi
+            curl --silent --show-error --fail --location --retry 3 --connect-timeout 10 --max-time 60 \
+              --output "$RUNNER_TEMP/$tool-SHA256SUMS" "$release/SHA256SUMS"
+            if ! grep -qF "  $tool-cli-$version-$target.tar.gz" "$RUNNER_TEMP/$tool-SHA256SUMS"; then
+              echo "$tool v$version's release lists no archive for $target" >&2
+              exit 1
+            fi
+            signed="$signed $tool:$version"
+          done
           started=$(date +%s)
           # No option to know: what `init` chose (the defaults here, a
           # full-stack app for the web) is what bare `hyve dev` starts.
@@ -291,53 +338,27 @@ jobs:
           # `cargo install` would pass the rest of this job unnoticed.
           test -x "$tools"/wasm-bindgen-cli-*/bin/wasm-bindgen
           grep -E '^hyve: wasm-bindgen-cli [0-9.]+ downloaded' "$RUNNER_TEMP/dev.log"
-          if grep -F 'Installing wasm-bindgen-cli' "$RUNNER_TEMP/dev.log"; then
+          # hyve says `could not download` or `installing` before it compiles
+          # a tool; cargo's own `Installing` is coloured here (CARGO_TERM_COLOR).
+          if grep -E '^hyve: (could not download|installing) wasm-bindgen-cli ' "$RUNNER_TEMP/dev.log"; then
             echo "wasm-bindgen was compiled although it could be downloaded" >&2
             exit 1
           fi
-
-          # orbic-cli and serge-cli are downloaded too, once their release
-          # carries the archives (binaries.yml attaches them after the tag,
-          # from 0.1.4 on). Then a fallback to `cargo install` must not pass
-          # unnoticed either. Until then, as in a release pull request, hyve
-          # says it could not download them and compiles them, and nothing is
-          # asked of it. The sibling leg has hyve-serge on PATH already.
-          case "$(uname -m)" in
-            x86_64) target=x86_64-unknown-linux-musl ;;
-            aarch64) target=aarch64-unknown-linux-musl ;;
-            *) echo "no prebuilt archives for $(uname -m)" >&2; exit 1 ;;
-          esac
-          for tool in orbic serge; do
-            if [[ "$tool" == serge && "$SERGE" == sibling ]]; then continue; fi
-            version=$(awk -v name="name = \"$tool\"" '$0 == name { getline; gsub(/^version = "|"$/, ""); print; exit }' Cargo.lock)
-            if [[ -z "$version" ]]; then
-              echo "Cargo.lock has no $tool" >&2
-              exit 1
-            fi
-            release="https://github.com/hyperish/$tool/releases/download/v$version"
-            status=$(curl --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/$tool-SHA256SUMS" \
-              --write-out '%{http_code}' "$release/SHA256SUMS")
-            if [[ "$status" == 404 ]]; then
-              echo "$tool v$version has no prebuilt archives yet; hyve compiles $tool-cli, and that is not checked here"
-              continue
-            fi
-            if [[ "$status" != 200 ]]; then
-              echo "GitHub answered $status for $release/SHA256SUMS" >&2
-              exit 1
-            fi
-            if ! grep -qF "  $tool-cli-$version-$target.tar.gz" "$RUNNER_TEMP/$tool-SHA256SUMS"; then
-              echo "$tool v$version's release lists no archive for $target" >&2
-              exit 1
-            fi
+          # orbic-cli and serge-cli were downloaded when their release was
+          # signed before `hyve dev` started (asked above): a fallback to
+          # `cargo install` must not pass unnoticed either.
+          for pin in $signed; do
+            tool=${pin%%:*} version=${pin#*:}
             if ! grep -E "^hyve: $tool-cli $version downloaded in [0-9.]+s; signature verified$" "$RUNNER_TEMP/dev.log"; then
-              echo "hyve did not download $tool-cli $version, although v$version carries its archive" >&2
+              echo "hyve did not download $tool-cli $version, although v$version was signed before hyve dev started" >&2
               exit 1
             fi
-            if grep -E "could not download $tool-cli|Installing $tool-cli" "$RUNNER_TEMP/dev.log"; then
+            if grep -E "^hyve: (could not download|installing) $tool-cli " "$RUNNER_TEMP/dev.log"; then
               echo "$tool-cli was compiled although v$version carries its archive" >&2
               exit 1
             fi
           done
+
           rustup target list --installed | grep -Fx wasm32-unknown-unknown
           if command -v hyve-orbic || command -v wasm-bindgen; then
             echo "a tool was put on PATH" >&2
