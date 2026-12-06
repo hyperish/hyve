@@ -184,7 +184,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # registry: every tool comes from crates.io, as for a new user.
+        # registry: every tool is the released one, as for a new user:
+        # downloaded from its GitHub release when hyve can check the
+        # archive, else compiled from crates.io.
         # sibling: `hyve-serge` is built from the serge checkout and is on
         # PATH, so a change in serge is tried here before it is published.
         # Both create an app that pins the families at this version, so in a
