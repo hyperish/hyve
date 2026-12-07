@@ -215,6 +215,10 @@ struct Fill<'a> {
     name: &'a str,
     /// The project: the folder `hyve init` made, or the workspace's.
     project: &'a str,
+    /// `{{dir}}`: the package's folder from the project's root, ending in
+    /// `/` (`apps/web/`), or empty for the root package. The screens name
+    /// their file with it.
+    dir: &'a str,
     /// What bundle and application identifiers are made from.
     bundle: &'a str,
     platforms: Platforms,
@@ -260,6 +264,7 @@ impl Fill<'_> {
         out.replace("{{name}}", self.name)
             .replace("{{crate}}", &self.name.replace('-', "_"))
             .replace("{{project}}", self.project)
+            .replace("{{dir}}", self.dir)
             .replace(
                 "{{bundle_name}}",
                 &self.bundle.replace('_', "-").to_ascii_lowercase(),
@@ -397,6 +402,7 @@ pub(crate) fn render(template: &str, name: &str, platforms: Platforms) -> Vec<(S
     let fill = Fill {
         name,
         project: name,
+        dir: "",
         bundle: name,
         platforms,
         dev_port: FIRST_DEV_PORT,
@@ -412,6 +418,7 @@ pub(crate) fn render(template: &str, name: &str, platforms: Platforms) -> Vec<(S
             let mut files = fill.render("", MONOREPO, false, false);
             let web = Fill {
                 name: "web",
+                dir: "apps/web/",
                 ..fill
             };
             files.extend(web.render("", MONOREPO_WEB, bin, false));
@@ -420,6 +427,7 @@ pub(crate) fn render(template: &str, name: &str, platforms: Platforms) -> Vec<(S
             files.extend(
                 Fill {
                     name: "api",
+                    dir: "apps/api/",
                     ..fill
                 }
                 .render("", MONOREPO_API, true, false),
@@ -427,6 +435,7 @@ pub(crate) fn render(template: &str, name: &str, platforms: Platforms) -> Vec<(S
             files.extend(
                 Fill {
                     name: "shared",
+                    dir: "crates/shared/",
                     ..fill
                 }
                 .render("", MONOREPO_SHARED, false, false),
@@ -457,6 +466,9 @@ pub(crate) enum MemberKind {
 pub(crate) struct MemberOptions<'a> {
     /// The workspace's name, for titles and comments.
     pub(crate) project: &'a str,
+    /// The member's folder from the workspace root (`apps/admin`), which
+    /// the screen names its file by.
+    pub(crate) folder: &'a str,
     /// What the workspace root declares; [`WorkspaceHas::MONOREPO`] for a
     /// monorepo `hyve init` made.
     pub(crate) workspace: WorkspaceHas<'a>,
@@ -483,9 +495,11 @@ pub(crate) fn render_member(
         MemberKind::Ui => o.platforms,
         MemberKind::Api | MemberKind::Lib => Platforms::default(),
     };
+    let dir = format!("{}/", o.folder);
     let fill = Fill {
         name,
         project: o.project,
+        dir: &dir,
         bundle: name,
         platforms,
         dev_port: o.dev_port,
@@ -758,6 +772,7 @@ mod tests {
     ) -> MemberOptions<'static> {
         MemberOptions {
             project: "notes",
+            folder: "apps/admin",
             workspace,
             platforms,
             dev_port: 8081,
@@ -770,6 +785,56 @@ mod tests {
         dependencies: &[],
         package: &[],
     };
+
+    /// Each screen ends with the file to edit, named from the project's
+    /// root, and says it reloads only where `hyve dev` runs the app.
+    #[test]
+    fn the_screens_name_their_file() {
+        let phone = Platforms::from_flags([false, false, true, false]);
+        let hint = |files: &[(String, String)], path: &str| {
+            let text = file(files, path).unwrap_or_else(|| panic!("no {path}"));
+            let line = text.lines().find(|l| l.contains("\"Edit ")).unwrap();
+            line.trim().to_owned()
+        };
+        let cases = [
+            (
+                render("fullstack", "notes", Platforms::DEFAULT),
+                "src/notes.rs",
+                "Edit src/notes.rs and save to reload.",
+            ),
+            (
+                render("serge-app", "notes", Platforms::DEFAULT),
+                "src/lib.rs",
+                "Edit src/lib.rs and save to reload.",
+            ),
+            (
+                render("serge-app", "notes", phone),
+                "src/lib.rs",
+                "Edit src/lib.rs to change this screen.",
+            ),
+            (
+                render("monorepo", "notes", Platforms::DEFAULT),
+                "apps/web/src/notes.rs",
+                "Edit apps/web/src/notes.rs and save to reload.",
+            ),
+            (
+                render_member(
+                    MemberKind::Ui,
+                    "admin",
+                    &member_options(BARE, Platforms::DEFAULT),
+                ),
+                "src/lib.rs",
+                "Edit apps/admin/src/lib.rs and save to reload.",
+            ),
+        ];
+        for (files, path, said) in cases {
+            assert_eq!(
+                hint(&files, path),
+                format!("Text {{ font_size: 14px, \"{said}\" }}"),
+                "{path}"
+            );
+        }
+    }
 
     #[test]
     fn every_placeholder_is_filled() {
@@ -1338,6 +1403,7 @@ mod tests {
         );
         let o = MemberOptions {
             project: "notes",
+            folder: "apps/admin",
             workspace: WorkspaceHas::MONOREPO,
             platforms: all,
             dev_port: 8081,
@@ -1349,7 +1415,7 @@ mod tests {
             (MemberKind::Api, "billing", "apps/billing"),
             (MemberKind::Lib, "common", "crates/common"),
         ] {
-            for (p, text) in render_member(kind, name, &o) {
+            for (p, text) in render_member(kind, name, &MemberOptions { folder, ..o }) {
                 files.push((format!("{folder}/{p}"), text));
             }
         }
