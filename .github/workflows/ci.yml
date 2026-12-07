@@ -9,8 +9,8 @@ on:
 
 env:
   # Use the sibling revisions exercised together in platform acceptance.
-  ORBIC_REF: 62b33f21cb4a2847c067efffce6a5fc02d40e087
-  SERGE_REF: 794ec62ab618f255e9b64344c84229aa949a672d
+  ORBIC_REF: e924558e5b593debcafcbc10601a59694b2b21bc
+  SERGE_REF: c07feb540eb8fce847ce25de7009209c3011a69e
   CARGO_TERM_COLOR: always
   # Must match `rust-version` in Cargo.toml (hyperish/docs 05-development-rules.md §8).
   MSRV: "1.85"
@@ -34,10 +34,17 @@ jobs:
         run: cargo test --workspace --locked
       # The Rust tests run `hyve` without a terminal, where it asks nothing.
       # This one types at it in a pseudo-terminal.
-      - name: Answer hyve init's questions in a terminal
+      - name: Answer hyve new's and hyve init's questions in a terminal
         run: |
           cargo build --locked -p hyve
           python3 apps/hyve-cli/tests/terminal.py target/debug/hyve
+      # `hyve dev`'s screen, keys, job control and exits, with stand-in
+      # stage tools that print the 0.1.2 tools' lines (no Rust project is
+      # built).
+      - name: Drive hyve dev's screen in a terminal
+        run: |
+          python3 apps/hyve-cli/tests/dev_screen.py target/debug/hyve
+          python3 apps/hyve-cli/tests/dev_session.py target/debug/hyve
       - uses: actions/setup-go@v5
         with:
           go-version: stable
@@ -57,14 +64,17 @@ jobs:
           cargo clippy -p hyve-tests -p hyve-tests-indirect --all-targets --features hyve-tests/server,hyve-tests-indirect/server --locked -- -D warnings
           cargo test -p hyve-tests -p hyve-tests-indirect --features hyve-tests/server,hyve-tests-indirect/server --locked
       # docs/01-dx-and-dsl.md §2, 설치: the package named `hyve` installs the
-      # command, with no options, and `hyve init` works right after.
+      # command, with no options, and `hyve init` works right after; so does
+      # `hyve new` (docs/04-open-questions.md #15).
       - name: Install the hyve package and create a project with it
         run: |
           cargo install --debug --locked --path crates/hyve --root "$RUNNER_TEMP/installed"
           cd "$RUNNER_TEMP"
           installed/bin/hyve --version
-          installed/bin/hyve init first-app
+          installed/bin/hyve new first-app
           test -f first-app/Cargo.toml
+          mkdir second-app
+          (cd second-app && ../installed/bin/hyve init && test -f Cargo.toml)
       # Every public crate packages and builds from its package alone
       # (docs/05-implementation-plan.md §3, 배포 가능성).
       - name: Package the public crates
@@ -169,13 +179,17 @@ jobs:
           done
 
   # docs/01-dx-and-dsl.md §2, 없는 도구의 설치: on a machine that has Rust and
-  # nothing else, `hyve init` and then `hyve dev` bring up the page.
+  # nothing else, `hyve new` and then `hyve dev` bring up the page. Then
+  # `hyve build`, with the tools `hyve dev` installed, ships each kind of
+  # project `hyve init` makes.
   first-run:
     name: First run from nothing, hyve-serge from ${{ matrix.serge }}
     strategy:
       fail-fast: false
       matrix:
-        # registry: every tool comes from crates.io, as for a new user.
+        # registry: every tool is the released one, as for a new user:
+        # downloaded from its GitHub release when hyve can check the
+        # archive, else compiled from crates.io.
         # sibling: `hyve-serge` is built from the serge checkout and is on
         # PATH, so a change in serge is tried here before it is published.
         # Both create an app that pins the families at this version, so in a
@@ -233,25 +247,76 @@ jobs:
             exit 1
           fi
           test ! -e "${CARGO_HOME:-$HOME/.cargo}/hyve-tools"
-      - name: hyve init, then hyve dev, as a new user types them
+      - name: hyve new, then hyve dev, as a new user types them
         shell: bash
         run: |
           tools="${CARGO_HOME:-$HOME/.cargo}/hyve-tools"
           cd "$RUNNER_TEMP"
-          hyve init notes-app
+          hyve new notes-app
           cd notes-app
+          # Whether hyve must download orbic-cli and serge-cli, asked before
+          # `hyve dev` starts and checked after it. hyve fetches the release's
+          # SHA256SUMS.sig first and compiles the tool without it, and
+          # binaries.yml's Attach uploads it last: once it is there, so is
+          # everything hyve needs. Asked after the run instead, a release
+          # attached while `hyve dev` compiled (a tag pushed just before)
+          # would fail this job for nothing. Until then, as in a release pull
+          # request, hyve says it could not download them and compiles them,
+          # and nothing is asked of it. hyve downloads only plain versions
+          # (from 0.1.4 on). The templates pin both exactly, so Cargo.toml
+          # gives the versions. The sibling leg has hyve-serge on PATH already.
+          case "$(uname -m)" in
+            x86_64) target=x86_64-unknown-linux-musl ;;
+            aarch64) target=aarch64-unknown-linux-musl ;;
+            *) echo "no prebuilt archives for $(uname -m)" >&2; exit 1 ;;
+          esac
+          signed=""
+          for tool in orbic serge; do
+            if [[ "$tool" == serge && "$SERGE" == sibling ]]; then continue; fi
+            version=$(sed -nE "s/^$tool = ([{] *version = )?\"=([^\"]+)\".*/\2/p" Cargo.toml)
+            if [[ -z "$version" ]]; then
+              echo "Cargo.toml pins no $tool" >&2
+              exit 1
+            fi
+            if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "hyve downloads no pre-release; $tool $version is not checked here"
+              continue
+            fi
+            release="https://github.com/hyperish/$tool/releases/download/v$version"
+            status=$(curl --silent --show-error --location --retry 3 --connect-timeout 10 --max-time 60 \
+              --output /dev/null --write-out '%{http_code}' "$release/SHA256SUMS.sig")
+            if [[ "$status" == 404 ]]; then
+              echo "$tool v$version has no signed archives yet; hyve compiles $tool-cli, and that is not checked here"
+              continue
+            fi
+            if [[ "$status" != 200 ]]; then
+              echo "GitHub answered $status for $release/SHA256SUMS.sig" >&2
+              exit 1
+            fi
+            curl --silent --show-error --fail --location --retry 3 --connect-timeout 10 --max-time 60 \
+              --output "$RUNNER_TEMP/$tool-SHA256SUMS" "$release/SHA256SUMS"
+            if ! grep -qF "  $tool-cli-$version-$target.tar.gz" "$RUNNER_TEMP/$tool-SHA256SUMS"; then
+              echo "$tool v$version's release lists no archive for $target" >&2
+              exit 1
+            fi
+            signed="$signed $tool:$version"
+          done
           started=$(date +%s)
-          # No option to know: what `init` chose (the defaults here, a
+          # No option to know: what `hyve new` chose (the defaults here, a
           # full-stack app for the web) is what bare `hyve dev` starts.
           test ! -e ios && test ! -e src/main.rs
           hyve dev > "$RUNNER_TEMP/dev.log" 2>&1 &
           dev=$!
+          # The page and the server come up on their own: since the tools
+          # install side by side, the page can be first while the server
+          # still compiles. Wait for both, as `hyve ready` does.
           for _ in $(seq 1 600); do
-            if curl --silent --fail --max-time 2 --output /dev/null http://127.0.0.1:8080/; then break; fi
+            if curl --silent --fail --max-time 2 --output /dev/null http://127.0.0.1:8080/ &&
+              curl --silent --fail --max-time 2 --output /dev/null http://127.0.0.1:8080/v1/notes; then break; fi
             if ! kill -0 "$dev" 2>/dev/null; then break; fi
             sleep 5
           done
-          echo "the first run took $(( $(date +%s) - started )) s to serve the page or to stop"
+          echo "the first run took $(( $(date +%s) - started )) s to serve the page and the server, or to stop"
           grep -E '^hyve|Installed package|^error|^  (help|hint)|info: (downloading|installing) component' "$RUNNER_TEMP/dev.log" || true
 
           # hyve installed the framework tools for real, into its own folder.
@@ -264,15 +329,39 @@ jobs:
           curl --silent --show-error --fail --output /dev/null http://127.0.0.1:8080/app_bg.wasm
           curl --silent --show-error --fail http://127.0.0.1:8080/v1/notes
 
-          # Nothing that was not chosen is started. serge 0.1.2 on crates.io
-          # does not know the `desktop` key yet and still tries the window.
-          if [[ "$SERGE" == sibling ]] && grep -F 'native window' "$RUNNER_TEMP/dev.log"; then
+          # Nothing that was not chosen is started: serge knows the `desktop`
+          # key from 0.1.3 on, from crates.io as from the sibling.
+          if grep -F 'native window' "$RUNNER_TEMP/dev.log"; then
             echo "the desktop window was not chosen" >&2
             exit 1
           fi
 
           # The web tools were installed too, and nothing was put on PATH.
+          # wasm-bindgen was downloaded, not compiled: a fallback to
+          # `cargo install` would pass the rest of this job unnoticed.
           test -x "$tools"/wasm-bindgen-cli-*/bin/wasm-bindgen
+          grep -E '^hyve: wasm-bindgen-cli [0-9.]+ downloaded' "$RUNNER_TEMP/dev.log"
+          # hyve says `could not download` or `installing` before it compiles
+          # a tool; cargo's own `Installing` is coloured here (CARGO_TERM_COLOR).
+          if grep -E '^hyve: (could not download|installing) wasm-bindgen-cli ' "$RUNNER_TEMP/dev.log"; then
+            echo "wasm-bindgen was compiled although it could be downloaded" >&2
+            exit 1
+          fi
+          # orbic-cli and serge-cli were downloaded when their release was
+          # signed before `hyve dev` started (asked above): a fallback to
+          # `cargo install` must not pass unnoticed either.
+          for pin in $signed; do
+            tool=${pin%%:*} version=${pin#*:}
+            if ! grep -E "^hyve: $tool-cli $version downloaded in [0-9.]+s; signature verified$" "$RUNNER_TEMP/dev.log"; then
+              echo "hyve did not download $tool-cli $version, although v$version was signed before hyve dev started" >&2
+              exit 1
+            fi
+            if grep -E "^hyve: (could not download|installing) $tool-cli " "$RUNNER_TEMP/dev.log"; then
+              echo "$tool-cli was compiled although v$version carries its archive" >&2
+              exit 1
+            fi
+          done
+
           rustup target list --installed | grep -Fx wasm32-unknown-unknown
           if command -v hyve-orbic || command -v wasm-bindgen; then
             echo "a tool was put on PATH" >&2
@@ -288,6 +377,14 @@ jobs:
             echo "a server outlived hyve dev" >&2
             exit 1
           fi
+      # docs/01-dx-and-dsl.md §2, 풀스택 앱의 프로덕션 빌드: `hyve build`
+      # leaves the page bundle and the server (and the desktop app when it
+      # was chosen). The projects share one target directory.
+      - name: hyve build on each kind of project hyve init makes
+        shell: bash
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/production-target
+        run: python3 hyve/apps/hyve-cli/tests/production_build.py "$(command -v hyve)"
       - name: Show the log when the run failed
         if: failure()
         shell: bash

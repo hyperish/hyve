@@ -90,7 +90,14 @@ pub(super) fn run(args: &[String]) -> Result<(), Fail> {
                 )?;
                 println!("installed release {updated}");
             }
-            _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, USAGE)),
+            _ => {
+                // Each form in backticks, so that a terminal keeps it whole.
+                let forms: Vec<String> = USAGE.lines().map(|l| format!("`{l}`")).collect();
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    forms.join("\n"),
+                ));
+            }
         }
         Ok(())
     };

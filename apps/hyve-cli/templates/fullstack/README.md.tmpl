@@ -1,6 +1,6 @@
 # {{name}}
 
-A full-stack app made by `hyve init`: a serge UI ({{platforms}}) and the
+A full-stack app made by hyve: a serge UI ({{platforms}}) and the
 orbic backend it calls through `#[server]` functions.
 
 ```sh
@@ -31,22 +31,31 @@ SDK and NDK.
 {{/android}}
 
 To run the UI somewhere else later, make a second project beside this one
-with `hyve init --platforms <all you want>` and copy over what differs:
-the platform sections of `Cargo.toml`, `src/main.rs`, and `ios/`.
+with `hyve new <name> --platforms <all you want>` and copy over what differs:
+the platform sections of `Cargo.toml` and `src/lib.rs`, `src/main.rs`,
+and `ios/`.
 
 ## Tools
 
-The first `hyve dev` installs the tools it lacks. They are compiled from
-source, so that run takes a few minutes, once. They go into `hyve-tools` in
-Cargo's home (`~/.cargo`), not onto your `PATH`, and tools you installed
-yourself are left as they are. `hyve dev --no-install` installs nothing and
-says what is missing. To install them yourself:
+The first `hyve dev` installs the tools it lacks, once. `serge-cli` and
+`orbic-cli` are downloaded already built from their GitHub releases when
+there is an archive for your machine whose checksum the hyperish release
+key signed, and compiled from source otherwise, which takes a minute or
+more.
+{{#web}}
+`wasm-bindgen` is downloaded from its own GitHub release when `hyve`
+carries that archive's SHA-256 for your machine.
+{{/web}}
+They go into `hyve-tools` in Cargo's home (`~/.cargo`), not onto your
+`PATH`, and tools you installed yourself are left as they are.
+`hyve dev --no-install` installs nothing and says what is missing. To
+install them yourself:
 
 ```sh
-cargo install serge-cli --version ={{serge}}
-cargo install orbic-cli --version ={{orbic}}
+cargo install serge-cli --version {{serge}}
+cargo install orbic-cli --version {{orbic}}
 {{#web}}
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version ={{wasm_bindgen}}
+cargo install wasm-bindgen-cli --version {{wasm_bindgen}}
 {{/web}}
 ```

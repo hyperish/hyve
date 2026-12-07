@@ -2,14 +2,19 @@
 
 mod notes;
 
+#[cfg(feature = "ui")]
 use std::sync::Arc;
 
+#[cfg(feature = "ui")]
 use hyve::api::Transport;
+#[cfg(feature = "ui")]
 use serge::prelude::*;
 
 pub use notes::*;
 
-/// The app, calling the backend through `transport`.
+/// The app, calling the backend through `transport`. Only with the `ui`
+/// feature (on by default): the server is built without it.
+#[cfg(feature = "ui")]
 pub fn app(transport: Arc<dyn Transport>) -> SergeApp {
     SergeApp::new()
         .title("{{name}}")
@@ -20,7 +25,7 @@ pub fn app(transport: Arc<dyn Transport>) -> SergeApp {
 
 /// The browser entry: the page's own origin, which forwards `/v1` to the
 /// backend.
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(feature = "ui", target_arch = "wasm32"))]
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
 pub fn start() {
     app(RemoteTransport::new("/v1").into_arc()).run();
@@ -29,11 +34,17 @@ pub fn start() {
 {{#android}}
 
 /// The Android NativeActivity entry.
-#[cfg(target_os = "android")]
+#[cfg(all(feature = "ui", target_os = "android"))]
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 fn android_main(host: serge::android::AndroidApp) {
-    if let Err(error) = serge::android::launch(host, app(RemoteTransport::new(option_env!("SERGE_API_URL").unwrap_or("http://127.0.0.1:3000/v1")).into_arc())) {
+    if let Err(error) = serge::android::launch(
+        host,
+        app(RemoteTransport::new(
+            option_env!("SERGE_API_URL").unwrap_or("http://127.0.0.1:3000/v1"),
+        )
+        .into_arc()),
+    ) {
         eprintln!("Serge activity failed: {error}");
     }
 }

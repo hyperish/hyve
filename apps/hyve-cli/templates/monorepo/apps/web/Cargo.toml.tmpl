@@ -1,0 +1,64 @@
+[package]
+name = "{{name}}"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+{{#cdylib}}
+# The browser and Android load the library, so it is also built as one they
+# can load.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+{{/cdylib}}
+[dependencies]
+hyve.workspace = true
+serge.workspace = true
+# The model and the #[server] calls, without their server bodies.
+shared.workspace = true
+
+{{#web}}
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen.workspace = true
+
+{{/web}}
+# What `hyve dev` starts: the page in the browser, the desktop window.
+[package.metadata.serge]
+web = {{web}}
+desktop = {{desktop}}
+{{#bin}}
+export = "{{name}}"
+{{/bin}}
+
+# Where `hyve dev` serves the page (it passes --port).
+[package.metadata.hyve]
+dev-port = {{dev_port}}
+{{#desktop}}
+
+[package.metadata.packager]
+identifier = "org.example.{{bundle_name}}"
+binaries = [{ path = "{{name}}", main = true }]
+{{/desktop}}
+{{#android}}
+
+[package.metadata.android]
+package = "org.example.{{bundle_crate}}"
+build_targets = ["aarch64-linux-android"]
+
+[package.metadata.android.sdk]
+min_sdk_version = 26
+target_sdk_version = 35
+
+[package.metadata.android.application]
+label = "{{project}}"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.INTERNET"
+{{/android}}
+{{#ios}}
+
+[package.metadata.ios]
+project = "ios/App.xcodeproj"
+scheme = "App"
+export_options = "ios/ExportOptions.plist"
+{{/ios}}

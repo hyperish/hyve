@@ -7,25 +7,35 @@
 //!
 //! Runs `test`, `lint` and `build` on the enclosing Cargo workspace, runs
 //! the frameworks' stages (`hyve-orbic`, `hyve-serge`) for `codegen`,
-//! `build`, `lint` and `dev`, and creates projects with `init`.
+//! `build`, `lint` and `dev`, and creates projects with `new` and `init`.
 //!
 //! Exit codes: `0` success, [`EXIT_FAILED`] the work failed (or the exit code
 //! of the `cargo` command it ran), [`EXIT_USAGE`] unknown command, option or
-//! template.
+//! template. `hyve dev` stopped by signal n exits `128+n`, as the shell says
+//! of a process the signal ended (Ctrl-C `130`).
 
+mod add;
 mod android;
+mod brand;
+mod dev;
 mod help;
 mod init;
 mod ios;
 mod lint;
+mod manifest;
+mod page_size;
+mod prebuilt;
 mod screen;
 mod templates;
 mod term;
+mod theme;
 mod update;
 mod workspace;
 
 use std::ffi::OsString;
 use std::process::{Command, ExitCode};
+use std::sync::OnceLock;
+use std::time::Instant;
 
 use hyve_diagnostics::suggest;
 
@@ -36,7 +46,19 @@ const EXIT_FAILED: u8 = 1;
 /// Unknown command, option or template name.
 const EXIT_USAGE: u8 = 2;
 
-const COMMANDS: [&str; 7] = ["init", "dev", "lint", "test", "build", "codegen", "update"];
+const COMMANDS: [&str; 10] = [
+    "new", "init", "add", "remove", "dev", "lint", "test", "build", "codegen", "update",
+];
+
+/// The command a name stands for: `hyve create` is `hyve new` under the
+/// name vite's users type. It is in no list, and help and suggestions name
+/// `new`.
+fn alias(name: &str) -> &str {
+    match name {
+        "create" => "new",
+        other => other,
+    }
+}
 
 /// Why a command did not succeed.
 enum Fail {
@@ -44,6 +66,9 @@ enum Fail {
     Failed(String, Option<String>),
     /// A `cargo` run failed; it already printed why.
     Child(Option<i32>),
+    /// A question was cancelled (Esc, Ctrl-C); the question already said
+    /// that nothing was written.
+    Cancelled,
 }
 
 impl Fail {
@@ -55,6 +80,7 @@ impl Fail {
                 h.or_else(|| Some("run `hyve --help` for usage".into())),
             ),
             Fail::Failed(m, h) => (EXIT_FAILED, m, h),
+            Fail::Cancelled => return ExitCode::from(EXIT_FAILED),
             Fail::Child(code) => {
                 return ExitCode::from(
                     code.and_then(|c| u8::try_from(c).ok())
@@ -68,9 +94,14 @@ impl Fail {
     }
 }
 
+/// When `hyve` started: `hyve dev`'s "ready in" counts from it, as vite's
+/// does from its process entry.
+static STARTED: OnceLock<Instant> = OnceLock::new();
+
 /// Runs the `hyve` command on the process's arguments and returns its exit
 /// code.
 pub fn run() -> ExitCode {
+    STARTED.get_or_init(Instant::now);
     term::setup();
     let args: Vec<String> = match std::env::args_os()
         .skip(1)
@@ -92,21 +123,21 @@ fn command(args: &[String]) -> Result<(), Fail> {
         help::overview();
         return Ok(());
     };
+    let command = alias(command);
     // `hyve <command> --help`. `update` has pages of its own.
-    if let (Some(page), Some("-h" | "--help")) = (
-        help::page(command).filter(|p| p.name != "update"),
-        rest.first().map(String::as_str),
-    ) {
+    if let Some(page) =
+        help::page(command).filter(|p| p.name != "update" && wants_help(command, rest))
+    {
         help::command(page);
         return Ok(());
     }
-    match command.as_str() {
+    match command {
         "-h" | "--help" => {
             help::overview();
             Ok(())
         }
         "help" => {
-            match rest.first().and_then(|name| help::page(name)) {
+            match rest.first().and_then(|name| help::page(alias(name))) {
                 Some(page) if page.name != "update" => help::command(page),
                 _ => help::overview(),
             }
@@ -120,18 +151,33 @@ fn command(args: &[String]) -> Result<(), Fail> {
         "build" => build(rest),
         "update" => update::run(rest),
         "codegen" => codegen(rest),
-        "init" => init::run(rest),
-        "dev" => dev(rest),
+        "new" => init::run("new", rest),
+        "init" => init::run("init", rest),
+        "add" => add::add(rest),
+        "remove" => add::remove(rest),
+        "dev" => dev::run(rest, *STARTED.get_or_init(Instant::now)),
         "preview" => Err(Fail::Usage(
             "`hyve preview` was renamed to `hyve dev`".into(),
             Some("use `hyve dev` with the same target options".into()),
         )),
         "lint" => lint::run(rest),
         other => {
-            let help = suggest(other, COMMANDS).map(|c| format!("did you mean `hyve {c}`?"));
+            // A near miss of `create` is one of `new`.
+            let help = suggest(other, COMMANDS.iter().copied().chain(["create"]))
+                .map(|c| format!("did you mean `hyve {}`?", alias(c)));
             Err(Fail::Usage(format!("unknown command `{other}`"), help))
         }
     }
+}
+
+/// Whether `-h` or `--help` is among a command's arguments, wherever it is
+/// (`hyve new my-app --help`, as `cargo new my-app --help`). Not past `--`,
+/// which `hyve test` passes on to the tests, nor past `lint --expand`, which
+/// passes on to `cargo expand`.
+fn wants_help(command: &str, rest: &[String]) -> bool {
+    rest.iter()
+        .take_while(|a| *a != "--" && !(command == "lint" && *a == "--expand"))
+        .any(|a| a == "-h" || a == "--help")
 }
 
 /// Options shared by `test` and `build`.
@@ -184,10 +230,12 @@ fn cargo_options(command: &str, args: &[String], accepts: &[&str]) -> Result<Car
 }
 
 fn unknown_option(command: &str, option: &str, known: &[&str]) -> Fail {
+    // The commands that make or change members take no `--package`.
+    let package = !matches!(command, "new" | "init" | "add" | "remove");
     let known: Vec<&str> = known
         .iter()
         .copied()
-        .chain(["--package"])
+        .chain(package.then_some("--package"))
         .filter(|k| *k != "--")
         .collect();
     let help = suggest(option, known.iter().copied())
@@ -284,6 +332,16 @@ fn build(args: &[String]) -> Result<(), Fail> {
         return Ok(());
     }
     let options = if o.debug { vec!["--debug"] } else { Vec::new() };
+    // A release page is built small; the server and the apps are not
+    // touched (`page_size`).
+    let env: Vec<(&str, String)> = if o.debug {
+        Vec::new()
+    } else {
+        page_size::flags(ws.root(), &|name| std::env::var(name).ok())
+            .map(|flags| (page_size::VAR, flags))
+            .into_iter()
+            .collect()
+    };
     if let Some(roots) = &roots {
         for name in roots
             .lines()
@@ -291,10 +349,10 @@ fn build(args: &[String]) -> Result<(), Fail> {
         {
             let mut args = options.clone();
             args.extend(["-p", name]);
-            ws.run_stages("build", &args)?;
+            ws.run_stages_with("build", &args, &env)?;
         }
     } else {
-        ws.run_stages("build", &options)?;
+        ws.run_stages_with("build", &options, &env)?;
     }
     let mut cmd = ws.cargo("build");
     select(&mut cmd, &o.packages);
@@ -302,13 +360,14 @@ fn build(args: &[String]) -> Result<(), Fail> {
         cmd.arg("--release");
     }
     run_cargo(cmd)?;
+    ws.build_servers(roots.as_deref(), o.debug)?;
     if !o.formats.is_empty() {
         let mut packager = ws.cargo("packager");
         let tool = ws.cargo("packager").arg("--version").output();
         if !tool.is_ok_and(|out| out.status.success()) {
             return Err(Fail::Failed(
                 "desktop packaging requires `cargo-packager`".into(),
-                Some("cargo install cargo-packager --version 0.11.8 --locked".into()),
+                Some("install it: `cargo install cargo-packager --version 0.11.8 --locked`".into()),
             ));
         }
         packager.arg("--formats").arg(o.formats.join(","));
@@ -339,46 +398,11 @@ fn codegen(args: &[String]) -> Result<(), Fail> {
         .map(|_| ())
 }
 
-fn dev(args: &[String]) -> Result<(), Fail> {
-    const OPTIONS: [&str; 4] = ["--web", "--native", "--no-install", "--verbose"];
-    /// The options that are for `hyve` and are not passed to the stages.
-    const OWN: [&str; 2] = ["--no-install", "--verbose"];
-    for a in args {
-        if !OPTIONS.contains(&a.as_str()) {
-            return Err(unknown_option("dev", a, &OPTIONS));
-        }
-    }
-    let ws = Workspace::find()?;
-    // `--no-install` is for `hyve`; the stages learn it from their
-    // environment.
-    let install = !args.iter().any(|a| a == "--no-install");
-    let verbose = args.iter().any(|a| a == "--verbose");
-    let flags: Vec<&str> = args
-        .iter()
-        .map(String::as_str)
-        .filter(|a| !OWN.contains(a))
-        .collect();
-    // On a terminal `hyve` draws what the stages print; `--verbose` and a
-    // pipe get every line as the stages wrote it.
-    let screen = if verbose {
-        None
-    } else {
-        screen::Screen::start(&ws.name())
-    };
-    let ran = ws.run_stage_together("dev", &flags, install, screen.as_ref());
-    if let Some(screen) = screen {
-        screen.finish();
-    }
-    match ran? {
-        0 => Err(Fail::Failed(
-            "no framework in this workspace provides a `dev` stage".into(),
-            Some(
-                "add a serge app or declare an orbic server in `[package.metadata.orbic.server]`"
-                    .into(),
-            ),
-        )),
-        _ => Ok(()),
-    }
+/// `hyve dev`, started by another command (`new`'s "Start hyve dev now?",
+/// after it changed into the new project). Its "ready in" counts from this
+/// call, so the time spent answering questions is not in it.
+pub(crate) fn dev(args: &[String]) -> Result<(), Fail> {
+    dev::run(args, Instant::now())
 }
 
 fn select(cmd: &mut Command, packages: &[String]) {
@@ -399,5 +423,34 @@ fn run_cargo(mut cmd: Command) -> Result<(), Fail> {
             format!("could not run cargo: {e}"),
             Some("install Rust with rustup: https://rustup.rs".into()),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn help_is_asked_for_anywhere_before_what_is_passed_on() {
+        for (command, rest) in [
+            ("init", &["--help"][..]),
+            ("new", &["my-app", "--help"]),
+            ("add", &["ui", "admin", "-h"]),
+            ("dev", &["web", "--help"]),
+            ("lint", &["--help"]),
+        ] {
+            assert!(wants_help(command, &args(rest)), "{command} {rest:?}");
+        }
+        for (command, rest) in [
+            ("new", &["my-app"][..]),
+            ("test", &["--", "--help"]),
+            ("lint", &["--expand", "--help"]),
+        ] {
+            assert!(!wants_help(command, &args(rest)), "{command} {rest:?}");
+        }
     }
 }

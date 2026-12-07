@@ -1,7 +1,8 @@
 # {{name}}
 
-A serge app made by `hyve init`: one UI ({{platforms}}).
+A serge app made by hyve: one UI ({{platforms}}).
 
+{{#runs}}
 ```sh
 hyve dev      # everything below, rebuilt and reloaded when you save
 hyve build    # the optimized build
@@ -15,6 +16,11 @@ hyve build    # the optimized build
 {{#desktop}}
 - the desktop window (`hyve dev --native`: only this)
 {{/desktop}}
+{{/runs}}
+{{^runs}}
+It runs on a phone, so `hyve dev` has nothing to start on this machine; build
+it for one as below.
+{{/runs}}
 {{#ios}}
 
 `hyve build --format ios-sim` builds the app for the iOS simulator with the
@@ -27,21 +33,35 @@ SDK and NDK.
 {{/android}}
 
 To run the UI somewhere else later, make a second project beside this one
-with `hyve init --platforms <all you want>` and copy over what differs:
-the platform sections of `Cargo.toml`, `src/main.rs`, and `ios/`.
+with `hyve new <name> --platforms <all you want>` and copy over what differs:
+the platform sections of `Cargo.toml` and `src/lib.rs`, `src/main.rs`,
+and `ios/`.
 
 ## Tools
 
-The first `hyve dev` installs the tools it lacks. They are compiled from
-source, so that run takes a few minutes, once. They go into `hyve-tools` in
-Cargo's home (`~/.cargo`), not onto your `PATH`, and tools you installed
-yourself are left as they are. `hyve dev --no-install` installs nothing and
-says what is missing. To install them yourself:
+{{#runs}}
+The first `hyve dev` installs the tools it lacks, once. `serge-cli` is
+downloaded already built from its GitHub release when there is an archive
+for your machine whose checksum the hyperish release key signed, and
+compiled from source otherwise, which takes a minute or so.
+{{#web}}
+`wasm-bindgen` is downloaded from its own GitHub release when `hyve`
+carries that archive's SHA-256 for your machine.
+{{/web}}
+They go into `hyve-tools` in Cargo's home (`~/.cargo`), not onto your
+`PATH`, and tools you installed yourself are left as they are.
+`hyve dev --no-install` installs nothing and says what is missing. To
+install them yourself:
+{{/runs}}
+{{^runs}}
+`hyve build` runs serge's tool, which you install once. It is compiled from
+source, so that takes a few minutes:
+{{/runs}}
 
 ```sh
-cargo install serge-cli --version ={{serge}}
+cargo install serge-cli --version {{serge}}
 {{#web}}
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version ={{wasm_bindgen}}
+cargo install wasm-bindgen-cli --version {{wasm_bindgen}}
 {{/web}}
 ```
