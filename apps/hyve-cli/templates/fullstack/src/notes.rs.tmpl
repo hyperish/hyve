@@ -45,6 +45,15 @@ pub fn backend(db: Db, cache: Cache) -> OrbicApp {
         .mount("/v1", component().handle(list_notes).handle(create_note))
 }
 
+/// The screen's last line. `hyve dev` rebuilds and reloads the page and the
+/// desktop window when a file is saved; a phone app is built, not run.
+#[cfg(feature = "ui")]
+const HINT: &str = if cfg!(any(target_os = "ios", target_os = "android")) {
+    "Edit {{dir}}src/notes.rs to change this screen."
+} else {
+    "Edit {{dir}}src/notes.rs and save to reload."
+};
+
 #[cfg(feature = "ui")]
 #[component]
 pub fn Notes() -> Element {
@@ -81,8 +90,8 @@ pub fn Notes() -> Element {
     ui! {
         // One column in the middle of the page, 480px at most.
         View { grow: 1.0, align: Align::Center, padding_x: 16px, padding_y: 64px, gap: 32px,
-            View { align: Align::Center, gap: 8px,
-                Text { font_size: 30px, font_weight: 700, "{{name}}" }
+            View { width: 100%, align: Align::Center, gap: 8px,
+                Text { max_width: 100%, font_size: 30px, font_weight: 700, "{{name}}" }
                 Text { "Notes saved by your orbic server." }
             }
             View { width: 100%, max_width: 480px, gap: 12px,
@@ -110,12 +119,7 @@ pub fn Notes() -> Element {
                     Card { padding_y: 12px, Text { "{note.body}" } }
                 }
             }
-{{#runs}}
-            Text { font_size: 14px, "Edit {{dir}}src/notes.rs and save to reload." }
-{{/runs}}
-{{^runs}}
-            Text { font_size: 14px, "Edit {{dir}}src/notes.rs to change this screen." }
-{{/runs}}
+            Text { font_size: 14px, "{HINT}" }
         }
     }
 }

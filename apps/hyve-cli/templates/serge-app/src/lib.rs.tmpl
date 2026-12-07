@@ -3,14 +3,22 @@
 use hyve::prelude::*;
 use serge::prelude::*;
 
+/// The screen's last line. `hyve dev` rebuilds and reloads the page and the
+/// desktop window when a file is saved; a phone app is built, not run.
+const HINT: &str = if cfg!(any(target_os = "ios", target_os = "android")) {
+    "Edit {{dir}}src/lib.rs to change this screen."
+} else {
+    "Edit {{dir}}src/lib.rs and save to reload."
+};
+
 #[component]
 pub fn Counter() -> Element {
     let mut count = signal(0);
     ui! {
         // One column in the middle of the window.
         View { grow: 1.0, align: Align::Center, justify: Align::Center, padding: 16px, gap: 32px,
-            View { align: Align::Center, gap: 8px,
-                Text { font_size: 30px, font_weight: 700, "{{name}}" }
+            View { width: 100%, align: Align::Center, gap: 8px,
+                Text { max_width: 100%, font_size: 30px, font_weight: 700, "{{name}}" }
                 Text { "A counter app built with serge." }
             }
             Card { width: 100%, max_width: 320px, align: Align::Center, padding: 32px, gap: 20px,
@@ -20,12 +28,7 @@ pub fn Counter() -> Element {
                     Button { width: 56px, font_size: 20px, text: "+", clicked => { count += 1; } }
                 }
             }
-{{#runs}}
-            Text { font_size: 14px, "Edit {{dir}}src/lib.rs and save to reload." }
-{{/runs}}
-{{^runs}}
-            Text { font_size: 14px, "Edit {{dir}}src/lib.rs to change this screen." }
-{{/runs}}
+            Text { font_size: 14px, "{HINT}" }
         }
     }
 }

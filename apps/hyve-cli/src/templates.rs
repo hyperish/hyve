@@ -787,52 +787,42 @@ mod tests {
     };
 
     /// Each screen ends with the file to edit, named from the project's
-    /// root, and says it reloads only where `hyve dev` runs the app.
+    /// root. The line is chosen per build: only the page and the desktop
+    /// window reload on save.
     #[test]
     fn the_screens_name_their_file() {
-        let phone = Platforms::from_flags([false, false, true, false]);
-        let hint = |files: &[(String, String)], path: &str| {
-            let text = file(files, path).unwrap_or_else(|| panic!("no {path}"));
-            let line = text.lines().find(|l| l.contains("\"Edit ")).unwrap();
-            line.trim().to_owned()
-        };
+        let admin = member_options(BARE, Platforms::DEFAULT);
         let cases = [
             (
                 render("fullstack", "notes", Platforms::DEFAULT),
                 "src/notes.rs",
-                "Edit src/notes.rs and save to reload.",
+                "src/notes.rs",
             ),
             (
                 render("serge-app", "notes", Platforms::DEFAULT),
                 "src/lib.rs",
-                "Edit src/lib.rs and save to reload.",
-            ),
-            (
-                render("serge-app", "notes", phone),
                 "src/lib.rs",
-                "Edit src/lib.rs to change this screen.",
             ),
             (
                 render("monorepo", "notes", Platforms::DEFAULT),
                 "apps/web/src/notes.rs",
-                "Edit apps/web/src/notes.rs and save to reload.",
+                "apps/web/src/notes.rs",
             ),
             (
-                render_member(
-                    MemberKind::Ui,
-                    "admin",
-                    &member_options(BARE, Platforms::DEFAULT),
-                ),
+                render_member(MemberKind::Ui, "admin", &admin),
                 "src/lib.rs",
-                "Edit apps/admin/src/lib.rs and save to reload.",
+                "apps/admin/src/lib.rs",
             ),
         ];
-        for (files, path, said) in cases {
-            assert_eq!(
-                hint(&files, path),
-                format!("Text {{ font_size: 14px, \"{said}\" }}"),
-                "{path}"
-            );
+        for (files, path, named) in cases {
+            let text = file(&files, path).unwrap_or_else(|| panic!("no {path}"));
+            for line in [
+                format!("\"Edit {named} to change this screen.\""),
+                format!("\"Edit {named} and save to reload.\""),
+                "Text { font_size: 14px, \"{HINT}\" }".to_owned(),
+            ] {
+                assert!(text.contains(&line), "{path} has no {line}");
+            }
         }
     }
 

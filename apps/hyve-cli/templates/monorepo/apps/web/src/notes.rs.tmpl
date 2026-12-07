@@ -5,6 +5,14 @@ use hyve::prelude::*;
 use serge::prelude::*;
 use shared::{NewNote, Note, create_note, list_notes};
 
+/// The screen's last line. `hyve dev` rebuilds and reloads the page and the
+/// desktop window when a file is saved; a phone app is built, not run.
+const HINT: &str = if cfg!(any(target_os = "ios", target_os = "android")) {
+    "Edit {{dir}}src/notes.rs to change this screen."
+} else {
+    "Edit {{dir}}src/notes.rs and save to reload."
+};
+
 #[component]
 pub fn Notes() -> Element {
     let notes = signal(Vec::<Note>::new());
@@ -40,8 +48,8 @@ pub fn Notes() -> Element {
     ui! {
         // One column in the middle of the page, 480px at most.
         View { grow: 1.0, align: Align::Center, padding_x: 16px, padding_y: 64px, gap: 32px,
-            View { align: Align::Center, gap: 8px,
-                Text { font_size: 30px, font_weight: 700, "{{project}}" }
+            View { width: 100%, align: Align::Center, gap: 8px,
+                Text { max_width: 100%, font_size: 30px, font_weight: 700, "{{project}}" }
                 Text { "Notes saved by your apps/api server." }
             }
             View { width: 100%, max_width: 480px, gap: 12px,
@@ -69,12 +77,7 @@ pub fn Notes() -> Element {
                     Card { padding_y: 12px, Text { "{note.body}" } }
                 }
             }
-{{#runs}}
-            Text { font_size: 14px, "Edit {{dir}}src/notes.rs and save to reload." }
-{{/runs}}
-{{^runs}}
-            Text { font_size: 14px, "Edit {{dir}}src/notes.rs to change this screen." }
-{{/runs}}
+            Text { font_size: 14px, "{HINT}" }
         }
     }
 }
