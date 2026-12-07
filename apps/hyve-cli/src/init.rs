@@ -1,7 +1,9 @@
-//! `hyve init` (`docs/01-dx-and-dsl.md` §2, "`init`이 묻는다"): asks what to
-//! create when someone can answer (the name, what it is, where its UI runs,
-//! whether to start `hyve dev` now), writes only what was chosen, and says
-//! what to type next.
+//! `hyve new` and `hyve init` (`docs/01-dx-and-dsl.md` §2, "`init`이
+//! 묻는다" and "`new`와 `init`"): ask what to create when someone can answer
+//! (what it is, where its UI runs, whether to start `hyve dev` now, and for
+//! `new` without a path the name), write only what was chosen, and say what
+//! to type next. `new` makes a new folder, as `cargo new` does; `init` makes
+//! the project in this folder (or the path given), as `cargo init` does.
 //!
 //! The questions are [`crate::theme`]'s and draw on standard error; the
 //! result goes to standard output. Without a terminal nothing is asked and
@@ -59,11 +61,13 @@ pub(crate) const PLACES: [(&str, &str); 4] = [
     ),
 ];
 
-/// The name `hyve init` offers when it asks for one.
+/// The name `hyve new` offers when it asks for one.
 const DEFAULT_NAME: &str = "my-app";
 
 #[derive(Default)]
 struct Options {
+    /// `new` or `init`, as the result and the refusals name the command.
+    command: &'static str,
     path: Option<String>,
     template: Option<&'static str>,
     platforms: Option<Platforms>,
@@ -74,8 +78,11 @@ struct Options {
     force: bool,
 }
 
-fn parse(args: &[String]) -> Result<Options, Fail> {
-    let mut o = Options::default();
+fn parse(command: &'static str, args: &[String]) -> Result<Options, Fail> {
+    let mut o = Options {
+        command,
+        ..Options::default()
+    };
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         // `--template=x` as well as `--template x`.
@@ -124,7 +131,7 @@ fn parse(args: &[String]) -> Result<Options, Fail> {
             "--yes" | "-y" => o.yes = true,
             "--force" => o.force = true,
             a if !a.starts_with('-') && o.path.is_none() => o.path = Some(a.to_owned()),
-            _ => return Err(unknown_option("init", arg, &OPTIONS)),
+            _ => return Err(unknown_option(command, arg, &OPTIONS)),
         }
     }
     if o.template == Some("orbic-service") && o.platforms.is_some() {
@@ -289,9 +296,10 @@ fn cannot_be(name: &str, template: Option<&str>, why: &str) -> String {
 }
 
 /// What to type instead of a folder `name` that cannot name a project of
-/// `template` at `place`: "the folder's name names the package: `hyve init
-/// my-co`", with its lowercase form where that is a name.
-fn named_instead(name: &str, place: &Place, template: Option<&str>) -> String {
+/// `template` at `place`, given to `hyve <command>`: "the folder's name
+/// names the package: `hyve new my-co`", with its lowercase form where that
+/// is a name. For this folder, the command that makes a new one.
+fn named_instead(command: &str, name: &str, place: &Place, template: Option<&str>) -> String {
     let names = if template == Some("monorepo") {
         "project"
     } else {
@@ -300,29 +308,36 @@ fn named_instead(name: &str, place: &Place, template: Option<&str>) -> String {
     let other = templates::lowercase_name(name).unwrap_or_else(|| DEFAULT_NAME.to_owned());
     match place.cd {
         None => {
-            format!("the folder's name names the {names}; `hyve init {other}` makes a new folder")
+            format!("the folder's name names the {names}; `hyve new {other}` makes a new folder")
         }
-        Some(_) => format!("the folder's name names the {names}: `hyve init {other}`"),
+        Some(_) => format!("the folder's name names the {names}: `hyve {command} {other}`"),
     }
 }
 
 /// The refusal of a folder's name for a project of `template` (`None`: the
 /// default one, nobody being there to ask), as `args` asked for it.
-fn bad_name(name: &str, why: &str, place: &Place, template: Option<&str>, args: &[String]) -> Fail {
-    let mut help = named_instead(name, place, template);
+fn bad_name(
+    name: &str,
+    why: &str,
+    place: &Place,
+    o: &Options,
+    template: Option<&str>,
+    args: &[String],
+) -> Fail {
+    let mut help = named_instead(o.command, name, place, template);
     // A monorepo, whose packages have names of their own, may be what the
     // name was meant for.
     if template.is_none() && templates::project_name_problem(Some("monorepo"), name).is_none() {
         help.push_str(&format!(
             "; a monorepo takes it as it is: `{}`",
-            command_line(args, "--template monorepo")
+            command_line(o.command, args, "--template monorepo")
         ));
     }
     Fail::Usage(cannot_be(name, template, why), Some(help))
 }
 
 /// The files every template writes at its root: one of them in the folder
-/// stops `hyve init` there, unless `--force`.
+/// stops `hyve new` and `hyve init` there, unless `--force`.
 const ROOT_FILES: [&str; 3] = ["Cargo.toml", "README.md", ".gitignore"];
 
 /// Which of [`ROOT_FILES`] are in `dir`.
@@ -333,9 +348,39 @@ fn root_files_in(dir: &Path) -> Vec<&'static str> {
         .collect()
 }
 
-/// The refusal for files a template would write over.
+/// The refusal for files a template would write over. At the root of a
+/// Cargo workspace `--force` would write a package over its manifest, so
+/// it is not offered there: a monorepo's `hyve add` is, typed where it
+/// works, and a project of its own outside it. In this folder, `hyve new`
+/// is offered beside `--force`.
 fn already_there(place: &Place, taken: &[&str]) -> Fail {
     let one = taken.len() == 1;
+    // A new project beside the workspace rather than in it, which `hyve
+    // new` would make a member of it.
+    let elsewhere = match &place.cd {
+        None => "`hyve new <name>` in another folder makes a project of its own",
+        Some(_) => "`hyve new <name>` makes a new folder",
+    };
+    let help = match workspace_at(&place.dir) {
+        Some(ws) if ws.virtual_root => {
+            let add = match &place.cd {
+                None => "`hyve add`".to_owned(),
+                Some(p) => format!("`{} && hyve add`", cd_command(p)),
+            };
+            format!(
+                "nothing was written; {} is a Cargo workspace: {add} adds an app to it, and {elsewhere}",
+                place.shown()
+            )
+        }
+        Some(_) => format!(
+            "nothing was written; {} is a Cargo workspace's root: {elsewhere}",
+            place.shown()
+        ),
+        None if place.cd.is_none() => {
+            "nothing was written; `hyve new <name>` makes a new folder, and `--force` overwrites them".into()
+        }
+        None => "nothing was written; `--force` overwrites them".into(),
+    };
     Fail::Failed(
         format!(
             "{} already exist{} in {}: {}",
@@ -344,14 +389,14 @@ fn already_there(place: &Place, taken: &[&str]) -> Fail {
             place.shown(),
             taken.join(", ")
         ),
-        Some("nothing was written; `--force` overwrites them".into()),
+        Some(help),
     )
 }
 
 /// What in `place` is the other kind of thing than `files` need there: a
 /// file where they need a folder (a file `src` in the way of
 /// `src/main.rs`), or a folder where one of them goes. `--force` replaces
-/// files, not these, so they stop `hyve init` either way.
+/// files, not these, so they stop the project either way.
 fn wrong_kind(place: &Place, files: &[(String, String)]) -> Option<Fail> {
     for (path, _) in files {
         let parts: Vec<&str> = path.split('/').collect();
@@ -404,7 +449,7 @@ fn in_the_way(
         let file = Place::new(cwd, file.to_str()).shown();
         return Err(Fail::Failed(
             format!("{file} is a file, not a folder"),
-            Some("nothing was written; name a folder: `hyve init my-app`".into()),
+            Some("nothing was written; name a folder: `hyve new my-app`".into()),
         ));
     }
     let name = package_name(&place.dir);
@@ -414,7 +459,7 @@ fn in_the_way(
         given => given,
     };
     if let Some(why) = templates::project_name_problem(template, &name) {
-        return Err(bad_name(&name, &why, place, template, args));
+        return Err(bad_name(&name, &why, place, o, template, args));
     }
     let found = root_files_in(&place.dir);
     if questions && !o.force && !found.is_empty() {
@@ -434,7 +479,7 @@ fn name_problem(
 ) -> Result<(), String> {
     let name = if answer == "." { here } else { answer };
     if answer != "." && (answer.contains('/') || answer.contains('\\')) {
-        return Err("a name, not a path (`hyve init <path>` takes a path)".into());
+        return Err("a name, not a path (`hyve new <path>` takes a path)".into());
     }
     if let Some(why) = templates::project_name_problem(template, name) {
         return Err(cannot_be(name, template, &why));
@@ -495,6 +540,12 @@ struct Enclosing {
 }
 
 fn enclosing_workspace(target: &Path) -> Option<Enclosing> {
+    target.ancestors().skip(1).find_map(workspace_at)
+}
+
+/// The Cargo workspace whose root is `dir`, if its `Cargo.toml` has a
+/// `[workspace]` table.
+fn workspace_at(dir: &Path) -> Option<Enclosing> {
     // A byte order mark may come before the first line's header.
     let header = |line: &str, table: &str| {
         line.trim_start_matches('\u{feff}')
@@ -502,19 +553,13 @@ fn enclosing_workspace(target: &Path) -> Option<Enclosing> {
             .strip_prefix(table)
             .is_some_and(|rest| rest.trim().is_empty() || rest.trim().starts_with('#'))
     };
-    let mut dir = target.parent();
-    while let Some(d) = dir {
-        if let Ok(text) = std::fs::read_to_string(d.join("Cargo.toml")) {
-            if text.lines().any(|l| header(l, "[workspace]")) {
-                return Some(Enclosing {
-                    root: d.to_path_buf(),
-                    virtual_root: !text.lines().any(|l| header(l, "[package]")),
-                });
-            }
-        }
-        dir = d.parent();
-    }
-    None
+    let text = std::fs::read_to_string(dir.join("Cargo.toml")).ok()?;
+    text.lines()
+        .any(|l| header(l, "[workspace]"))
+        .then(|| Enclosing {
+            root: dir.to_path_buf(),
+            virtual_root: !text.lines().any(|l| header(l, "[package]")),
+        })
 }
 
 /// The folder that a project at `dir` puts in the way of the workspace at
@@ -851,7 +896,7 @@ fn exclusion(
                 return Err(Fail::Failed(
                     held.why(ws, &relative(&ws.root, dir)),
                     Some(
-                        "nothing was written; make it in a new folder, which hyve leaves out of that workspace: `hyve init <name> --standalone`"
+                        "nothing was written; make it in a new folder, which hyve leaves out of that workspace: `hyve new <name> --standalone`"
                             .into(),
                     ),
                 ));
@@ -935,10 +980,10 @@ fn cd_command(path: &str) -> String {
     }
 }
 
-/// `hyve init` with `args` as they were given, and `extra` after them
+/// `hyve <command>` with `args` as they were given, and `extra` after them
 /// unless it is there already: what to type to run it again.
-fn command_line(args: &[String], extra: &str) -> String {
-    let mut words: Vec<String> = vec!["hyve".into(), "init".into()];
+fn command_line(command: &str, args: &[String], extra: &str) -> String {
+    let mut words: Vec<String> = vec!["hyve".into(), command.into()];
     words.extend(args.iter().map(|arg| quoted(arg)));
     if !args.iter().any(|a| a == extra) {
         words.push(extra.to_owned());
@@ -961,7 +1006,7 @@ fn inside_help(ws: &Enclosing, o: &Options, args: &[String], name: Option<&str>)
         .unwrap_or("<name>");
     let separate = format!(
         "`{}` makes a separate project",
-        command_line(args, "--standalone")
+        command_line(o.command, args, "--standalone")
     );
     if !ws.virtual_root {
         return format!(
@@ -1183,17 +1228,30 @@ fn missing_tools(template: &str, platforms: Platforms) -> usize {
         .count()
 }
 
-pub(crate) fn run(args: &[String]) -> Result<(), Fail> {
-    let o = parse(args)?;
+/// `hyve new` (`command` "new") or `hyve init` ("init").
+pub(crate) fn run(command: &'static str, args: &[String]) -> Result<(), Fail> {
+    let o = parse(command, args)?;
     let cwd = lexical(
         &std::env::current_dir()
             .map_err(|e| Fail::Failed(format!("no working directory: {e}"), None))?,
     );
     // Someone can answer, and did not say not to ask.
     let asking = term::interactive() && !o.yes;
-    let asks_name = asking && o.path.is_none();
+    // `new` makes a new folder: without a path its name is asked, and with
+    // nobody there to answer, it must be given. `init` makes the project in
+    // this folder.
+    let asks_name = asking && o.path.is_none() && command == "new";
+    if command == "new" && o.path.is_none() && !asking {
+        return Err(Fail::Usage(
+            "`hyve new` needs the name of the folder to make".into(),
+            Some(
+                "`hyve new my-app` makes ./my-app; `hyve init` makes the project in this folder"
+                    .into(),
+            ),
+        ));
+    }
     // Where it goes: the path given, `my-app` while the name is still to be
-    // asked, or (nobody to ask) this folder.
+    // asked, or (`init`) this folder.
     let planned = Place::new(
         &cwd,
         o.path.as_deref().or(asks_name.then_some(DEFAULT_NAME)),
@@ -1245,7 +1303,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), Fail> {
         .map_err(|e| Fail::Failed(format!("{}: {e}", created.dir.display()), None))?;
     let ran = crate::dev(&[]);
     if let Some(p) = &created.cd {
-        // The shell that ran `hyve init` is still in the folder it was in.
+        // The shell that ran `hyve new` is still in the folder it was in.
         let ink = Ink::stderr();
         eprintln!(
             " {} {}",
@@ -1368,7 +1426,7 @@ fn make(p: Plan) -> Result<Option<Created>, Fail> {
         Some(why) if template != "monorepo" => {
             let refused = cannot_be(&name, Some(template), &why);
             if !p.asks_name {
-                let instead = named_instead(&name, &place, Some(template));
+                let instead = named_instead(o.command, &name, &place, Some(template));
                 return Err(Fail::Failed(
                     refused,
                     Some(format!("nothing was written; {instead}")),
@@ -1498,7 +1556,7 @@ fn make(p: Plan) -> Result<Option<Created>, Fail> {
                 ws,
                 &place.dir,
                 &writes,
-                &command_line(p.args, "--standalone"),
+                &command_line(o.command, p.args, "--standalone"),
             )?
         }
         None => None,
@@ -1546,7 +1604,7 @@ fn make(p: Plan) -> Result<Option<Created>, Fail> {
                 &new_folders,
                 exclusion.as_ref(),
                 &stderr,
-                &command_line(p.args, "--standalone"),
+                &command_line(o.command, p.args, "--standalone"),
             ));
         }
     }
@@ -1563,6 +1621,7 @@ fn make(p: Plan) -> Result<Option<Created>, Fail> {
         kept,
         took,
         // Say so when the choice was the default and nobody was asked.
+        command: o.command,
         defaulted: !p.asking && (o.template.is_none() || (ui && o.platforms.is_none())),
         start,
         dev_has_nothing: o.dev == Some(true) && !runs,
@@ -1727,6 +1786,8 @@ fn kept_entries(dir: &Path, files: &[(String, String)]) -> (usize, usize) {
 }
 
 struct Created {
+    /// `new` or `init`.
+    command: &'static str,
     name: String,
     /// The folder, and what `cd` takes there (`None`: this folder).
     dir: PathBuf,
@@ -2117,7 +2178,8 @@ fn report(c: &Created) {
         println!(
             "  {}",
             dim(format!(
-                "{files} (the defaults; `hyve init --help` lists the choices)"
+                "{files} (the defaults; `hyve {} --help` lists the choices)",
+                c.command
             ))
         );
     } else {
@@ -2189,15 +2251,18 @@ mod tests {
 
     #[test]
     fn options_give_every_answer() {
-        let o = parse(&args(&[
-            "notes",
-            "--template",
-            "serge-app",
-            "--platforms",
-            "web, ios",
-            "--no-dev",
-            "-y",
-        ]))
+        let o = parse(
+            "init",
+            &args(&[
+                "notes",
+                "--template",
+                "serge-app",
+                "--platforms",
+                "web, ios",
+                "--no-dev",
+                "-y",
+            ]),
+        )
         .ok()
         .unwrap();
         assert_eq!(o.path.as_deref(), Some("notes"));
@@ -2209,11 +2274,10 @@ mod tests {
         assert_eq!(o.dev, Some(false));
         assert!(o.yes && !o.force && !o.standalone);
         // The `=` form.
-        let o = parse(&args(&[
-            "--template=monorepo",
-            "--platforms=web,desktop",
-            "--dev",
-        ]))
+        let o = parse(
+            "init",
+            &args(&["--template=monorepo", "--platforms=web,desktop", "--dev"]),
+        )
         .ok()
         .unwrap();
         assert_eq!(o.template, Some("monorepo"));
@@ -2222,26 +2286,24 @@ mod tests {
             Some(Platforms::from_flags([true, true, false, false]))
         );
         assert_eq!(o.dev, Some(true));
-        assert!(parse(&args(&["--dev", "--no-dev"])).is_err());
-        assert!(parse(&args(&["--yes=1"])).is_err());
+        assert!(parse("init", &args(&["--dev", "--no-dev"])).is_err());
+        assert!(parse("init", &args(&["--yes=1"])).is_err());
     }
 
     #[test]
     fn a_platform_must_be_known_and_a_server_has_none() {
-        assert!(parse(&args(&["--platforms", "web,tv"])).is_err());
-        assert!(parse(&args(&["--platforms", ","])).is_err());
-        assert!(parse(&args(&["--platforms"])).is_err());
+        assert!(parse("init", &args(&["--platforms", "web,tv"])).is_err());
+        assert!(parse("init", &args(&["--platforms", ","])).is_err());
+        assert!(parse("init", &args(&["--platforms"])).is_err());
         assert!(
-            parse(&args(&[
-                "--template",
-                "orbic-service",
-                "--platforms",
-                "web"
-            ]))
+            parse(
+                "init",
+                &args(&["--template", "orbic-service", "--platforms", "web"])
+            )
             .is_err()
         );
         // Desktop alone is a choice: `hyve dev` opens the window.
-        assert!(parse(&args(&["--platforms", "desktop"])).is_ok());
+        assert!(parse("init", &args(&["--platforms", "desktop"])).is_ok());
     }
 
     #[test]
@@ -2579,7 +2641,7 @@ mod tests {
         };
         let help = |ws: &Enclosing, list: &[&str]| {
             let given = args(list);
-            let o = parse(&given).ok().unwrap();
+            let o = parse("init", &given).ok().unwrap();
             let name = o.path.clone();
             inside_help(ws, &o, &given, name.as_deref())
         };
@@ -2618,7 +2680,7 @@ mod tests {
             "{one_package}"
         );
         assert_eq!(
-            command_line(&args(&["my app", "-y"]), "--standalone"),
+            command_line("init", &args(&["my app", "-y"]), "--standalone"),
             "hyve init 'my app' -y --standalone"
         );
         // A name a member has is left for `hyve add` to ask, which would
@@ -2666,7 +2728,7 @@ mod tests {
         let place = |p: &str| Place::new(&cwd, Some(p));
         let given = |list: &[&str]| {
             let given = args(list);
-            (parse(&given).ok().unwrap(), given)
+            (parse("init", &given).ok().unwrap(), given)
         };
         let check = |list: &[&str], questions: bool| {
             let (o, given) = given(list);

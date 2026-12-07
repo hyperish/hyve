@@ -77,7 +77,7 @@ fn help_and_version() {
     let help = String::from_utf8_lossy(&hyve(&d, &["--help"]).stdout).into_owned();
     assert!(help.contains("Usage: hyve <command>"), "{help}");
     for command in [
-        "init", "add", "remove", "dev", "test", "build", "lint", "codegen", "update",
+        "new", "init", "add", "remove", "dev", "test", "build", "lint", "codegen", "update",
     ] {
         assert!(
             help.lines()
@@ -107,10 +107,23 @@ fn help_and_version() {
             assert!(page.contains(option), "{option}: {page}");
         }
     }
-    let page = String::from_utf8_lossy(&hyve(&d, &["init", "--help"]).stdout).into_owned();
-    for option in ["--template", "--platforms", "--yes", "--force"] {
-        assert!(page.contains(option), "{option}: {page}");
+    for args in [
+        &["new", "--help"][..],
+        &["init", "--help"],
+        &["create", "--help"],
+        &["help", "create"],
+    ] {
+        let page = stdout(&hyve(&d, args));
+        for option in ["--template", "--platforms", "--yes", "--force"] {
+            assert!(page.contains(option), "{args:?} {option}: {page}");
+        }
     }
+    // `create` is `new`'s other name: its page, and no line of its own.
+    assert!(stdout(&hyve(&d, &["create", "--help"])).starts_with("hyve new"));
+    assert!(
+        !help.lines().any(|l| l.trim_start().starts_with("create")),
+        "{help}"
+    );
     let page = String::from_utf8_lossy(&hyve(&d, &["add", "--help"]).stdout).into_owned();
     for option in [
         "ui <name>",
@@ -138,6 +151,8 @@ fn help_and_version() {
     // After other arguments too, as `cargo new x --help`.
     for (args, title) in [
         (&["init", "my-app", "--help"][..], "hyve init"),
+        (&["new", "my-app", "--help"], "hyve new"),
+        (&["create", "my-app", "-h"], "hyve new"),
         (&["add", "ui", "--help"], "hyve add"),
         (&["add", "ui", "admin", "-h"], "hyve add"),
         (&["dev", "web", "--help"], "hyve dev"),
@@ -151,6 +166,7 @@ fn help_and_version() {
     // width), so a terminal breaks no word of it.
     for args in [
         &["--help"][..],
+        &["new", "--help"],
         &["init", "--help"],
         &["add", "--help"],
         &["remove", "--help"],
@@ -239,14 +255,17 @@ fn init_writes_a_template_and_never_overwrites() {
     let d = temp(&[]);
     // Nobody can be asked here (no terminal), so the defaults are used and
     // said: a full-stack app for the web. The directory names the package.
-    let o = hyve(&d, &["init", "notes-app"]);
+    let o = hyve(&d, &["new", "notes-app"]);
     assert!(o.status.success(), "{}", stderr(&o));
     let next = String::from_utf8_lossy(&o.stdout).into_owned();
     assert!(
         next.contains("Created notes-app") && next.contains("full-stack app for web"),
         "{next}"
     );
-    assert!(next.contains("the defaults"), "{next}");
+    assert!(
+        next.contains("the defaults; `hyve new --help` lists the choices"),
+        "{next}"
+    );
     // What to type next, each on a line of its own, with no option to know.
     let typed: Vec<&str> = next.lines().map(str::trim).collect();
     assert!(typed.contains(&"cd notes-app"), "{next}");
@@ -481,6 +500,16 @@ fn init_refuses_inside_a_workspace() {
         "{err}"
     );
     assert!(!d.join("tools").exists());
+    // The command to type again is the one typed; `create` is `new`.
+    for command in ["new", "create"] {
+        let o = hyve(&d, &[command, "tools"]);
+        assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+        let err = stderr(&o);
+        assert!(
+            err.contains("`hyve new tools --standalone`") && !err.contains("hyve init"),
+            "{command}: {err}"
+        );
+    }
     // Deeper down as well, and with `.`.
     std::fs::create_dir_all(d.join("apps/here")).unwrap();
     let o = hyve(&d.join("apps/here"), &["init", "."]);
@@ -613,6 +642,24 @@ fn init_standalone_is_kept_out_of_a_pattern_in_members() {
         assert!(!r.join(folder).join("Cargo.toml").is_file(), "{folder}");
         std::fs::remove_dir_all(r.join(folder)).unwrap();
     }
+    // A folder that is there already and holds a member cannot be left
+    // out: a new folder can, made with `hyve new`.
+    let o = hyve(
+        &r.join("crates"),
+        &["init", ".", "--standalone", "--template", "serge-app"],
+    );
+    assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
+    assert!(
+        stderr(&o).contains(
+            "make it in a new folder, which hyve leaves out of that workspace: `hyve new <name> --standalone`"
+        ),
+        "{}",
+        stderr(&o)
+    );
+    assert_eq!(
+        std::fs::read_to_string(r.join("Cargo.toml")).unwrap(),
+        globbed
+    );
     // A write that fails in a folder that is there already takes back what
     // it wrote, the new Cargo.toml (a workspace of its own) too, so the
     // exclude goes with it: the workspace around it is as it was.
@@ -856,6 +903,142 @@ fn init_refuses_names_rust_or_cargo_cannot_take() {
     assert_eq!(std::fs::read_dir(&mine).unwrap().count(), 0);
 }
 
+/// `hyve new` makes a new folder and `hyve init` this one, as `cargo new`
+/// and `cargo init` do; `hyve create` is `hyve new`.
+#[test]
+fn new_makes_a_folder_and_init_uses_this_one() {
+    let d = temp(&[]);
+    // Nobody can be asked for the name here, so `new` needs it, writes
+    // nothing, and says what to type. (`-y` changes nothing without a
+    // terminal; terminal.py checks it in one.)
+    for args in [
+        &["new"][..],
+        &["new", "-y"],
+        &["create", "--template", "serge-app"],
+    ] {
+        let o = hyve(&d, args);
+        assert_eq!(o.status.code(), Some(2), "{args:?}: {}", stderr(&o));
+        let err = stderr(&o);
+        assert!(
+            err.contains("`hyve new` needs the name of the folder to make")
+                && err.contains("`hyve new my-app` makes ./my-app")
+                && err.contains("`hyve init` makes the project in this folder"),
+            "{args:?}: {err}"
+        );
+    }
+    assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0);
+    // `create` makes the folder `new` would.
+    let o = hyve(&d, &["create", "made", "--template", "serge-app"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stdout(&o).contains("Created made"), "{}", stdout(&o));
+    assert!(d.join("made/Cargo.toml").is_file());
+    // `init` with no path writes here, with no `cd` to type.
+    let here = d.join("here");
+    std::fs::create_dir(&here).unwrap();
+    let o = hyve(&here, &["init", "--template", "serge-app"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(here.join("Cargo.toml").is_file());
+    assert!(
+        !stdout(&o).lines().any(|l| l.trim().starts_with("cd ")),
+        "{}",
+        stdout(&o)
+    );
+    // Refusals name the command typed.
+    let o = hyve(&d, &["create", "x", "--bogus"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(stderr(&o).contains("for `hyve new`"), "{}", stderr(&o));
+    let o = hyve(&d, &["init", "MyCo"]);
+    assert!(
+        stderr(&o).contains(
+            "`hyve init my-co`; a monorepo takes it as it is: `hyve init MyCo --template monorepo`"
+        ),
+        "{}",
+        stderr(&o)
+    );
+    let o = hyve(&d, &["new", "MyCo"]);
+    assert!(
+        stderr(&o).contains(
+            "`hyve new my-co`; a monorepo takes it as it is: `hyve new MyCo --template monorepo`"
+        ),
+        "{}",
+        stderr(&o)
+    );
+    // A folder whose name cannot name the package: a new folder instead.
+    let mine = d.join("MyThing");
+    std::fs::create_dir(&mine).unwrap();
+    let o = hyve(&mine, &["init"]);
+    assert!(
+        stderr(&o).contains("`hyve new my-thing` makes a new folder"),
+        "{}",
+        stderr(&o)
+    );
+    // At a monorepo's root, `init` would write a package over its
+    // manifest: `--force` is not offered, `hyve add` and `hyve new` are.
+    let o = hyve(&d, &["new", "mono", "--template", "monorepo"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let root = std::fs::read_to_string(d.join("mono/Cargo.toml")).unwrap();
+    let o = hyve(&d.join("mono"), &["init"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    let err = stderr(&o);
+    assert!(
+        err.contains("this folder is a Cargo workspace: `hyve add` adds an app to it, and `hyve new <name>` in another folder makes a project of its own")
+            && !err.contains("--force"),
+        "{err}"
+    );
+    // Named from outside it, `hyve add` is typed in it.
+    for command in ["new", "init"] {
+        let o = hyve(&d, &[command, "mono"]);
+        assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+        let err = stderr(&o);
+        assert!(
+            err.contains("./mono is a Cargo workspace: `cd mono && hyve add` adds an app to it, and `hyve new <name>` makes a new folder")
+                && !err.contains("--force"),
+            "{command}: {err}"
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(d.join("mono/Cargo.toml")).unwrap(),
+        root
+    );
+    // A package that is its own workspace (as `--standalone` writes it):
+    // no `--force` over it either, and no `hyve add`.
+    let o = hyve(&d, &["new", "solo", "--template", "serge-app"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let manifest = d.join("solo/Cargo.toml");
+    let solo = std::fs::read_to_string(&manifest).unwrap() + "\n[workspace]\n";
+    std::fs::write(&manifest, &solo).unwrap();
+    let o = hyve(&d.join("solo"), &["init"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    let err = stderr(&o);
+    assert!(
+        err.contains("this folder is a Cargo workspace's root: `hyve new <name>` in another folder makes a project of its own")
+            && !err.contains("--force")
+            && !err.contains("hyve add"),
+        "{err}"
+    );
+    assert_eq!(std::fs::read_to_string(&manifest).unwrap(), solo);
+    // Outside any workspace, `hyve add` points to making a monorepo.
+    let nothing = d.join("nothing");
+    std::fs::create_dir(&nothing).unwrap();
+    let o = hyve(&nothing, &["add", "ui", "x"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("`hyve new <name> --template monorepo` makes one"),
+        "{}",
+        stderr(&o)
+    );
+    // A near miss of `create` is one of `new`.
+    for typo in ["creat", "crate"] {
+        let o = hyve(&d, &[typo]);
+        assert_eq!(o.status.code(), Some(2));
+        assert!(
+            stderr(&o).contains("did you mean `hyve new`?"),
+            "{typo}: {}",
+            stderr(&o)
+        );
+    }
+}
+
 /// Where the project goes is said plainly: a file in the way, `..`, an
 /// absolute path and `./`.
 #[test]
@@ -865,7 +1048,8 @@ fn init_paths_are_resolved_and_shown_plainly() {
         let o = hyve(&d, &["init", path]);
         assert_eq!(o.status.code(), Some(1), "{path}");
         assert!(
-            stderr(&o).contains("./afile is a file, not a folder"),
+            stderr(&o).contains("./afile is a file, not a folder")
+                && stderr(&o).contains("name a folder: `hyve new my-app`"),
             "{path}: {}",
             stderr(&o)
         );
@@ -1244,7 +1428,7 @@ fn add_refuses_a_single_package() {
     assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
     assert!(
         stderr(&o).contains("app is one package; `hyve add` adds apps to a monorepo")
-            && stderr(&o).contains("--template monorepo"),
+            && stderr(&o).contains("`hyve new <name> --template monorepo`"),
         "{}",
         stderr(&o)
     );

@@ -16,17 +16,12 @@ pub(crate) struct Page {
     notes: &'static [&'static str],
 }
 
-/// The commands, in the order a new project meets them.
-pub(crate) const PAGES: [Page; 9] = [
-    Page {
-        name: "init",
-        summary: "create a project (asks what to build)",
-        usage: &["hyve init [<path>] [options]"],
-        options: &[
-            (
-                "<path>",
-                "the folder to create (`.` is this one); its name names the project",
-            ),
+/// The options of `new` and `init`, after a first row that says what
+/// `<path>` is for that command.
+macro_rules! making {
+    ($path:expr) => {
+        &[
+            ("<path>", $path),
             (
                 "--template <name>",
                 "fullstack (UI and its API server), serge-app (UI only), orbic-service (API server only), monorepo (apps/web, apps/api, crates/shared)",
@@ -46,10 +41,31 @@ pub(crate) const PAGES: [Page; 9] = [
             ),
             ("-y, --yes", "do not ask; use the defaults (fullstack, web)"),
             ("--force", "overwrite files that are already there"),
+        ]
+    };
+}
+
+/// The commands, in the order a new project meets them.
+pub(crate) const PAGES: [Page; 10] = [
+    Page {
+        name: "new",
+        summary: "create a project in a new folder (asks what to build)",
+        usage: &["hyve new [<path>] [options]"],
+        options: making!("the folder to create (`.` is this one); its name names the project"),
+        notes: &[
+            "In a terminal, `hyve new` asks for the name (when no path is given) and whatever the options leave out, then whether to start `hyve dev` now. Esc or Ctrl-C at any question writes nothing.",
+            "Elsewhere (scripts, CI) or with --yes it asks nothing: give the path, and it uses the defaults.",
         ],
+    },
+    Page {
+        name: "init",
+        summary: "create a project in this folder (asks what to build)",
+        usage: &["hyve init [<path>] [options]"],
+        options: making!("another folder to create it in; the folder's name names the project"),
         notes: &[
             "In a terminal, `hyve init` asks for whatever the options leave out, then whether to start `hyve dev` now. Esc or Ctrl-C at any question writes nothing.",
             "Elsewhere (scripts, CI) it asks nothing and uses the defaults.",
+            "`hyve new <name>` makes a new folder instead.",
         ],
     },
     Page {
@@ -83,7 +99,7 @@ pub(crate) const PAGES: [Page; 9] = [
         notes: &[
             "It edits only the root Cargo.toml's [workspace] members (and [workspace.dependencies] for a library), and changes nothing when `cargo metadata` does not accept the result.",
             "In a terminal it asks for whatever the arguments leave out.",
-            "Start a monorepo with `hyve init <name> --template monorepo`.",
+            "Start a monorepo with `hyve new <name> --template monorepo`.",
         ],
     },
     Page {
@@ -325,7 +341,7 @@ fn overview_text(width: usize) -> String {
     out.push_str(&format!(
         "\n{} {} then {}\n",
         dim("New here?"),
-        accent("hyve init"),
+        accent("hyve new"),
         accent("hyve dev")
     ));
     paragraph(&mut out, EXIT_CODES, width, "", true);
@@ -393,13 +409,15 @@ mod tests {
             }
         }
         // A wrapped description goes on under its own column.
-        let init = page_text(page("init").unwrap(), 79);
-        let template = init.lines().position(|l| l.contains("--template")).unwrap();
-        let next = init.lines().nth(template + 1).unwrap();
-        assert!(
-            next.starts_with(&" ".repeat(23)) && !next.trim().starts_with('-'),
-            "{init}"
-        );
+        for name in ["new", "init"] {
+            let text = page_text(page(name).unwrap(), 79);
+            let template = text.lines().position(|l| l.contains("--template")).unwrap();
+            let next = text.lines().nth(template + 1).unwrap();
+            assert!(
+                next.starts_with(&" ".repeat(23)) && !next.trim().starts_with('-'),
+                "{text}"
+            );
+        }
         // A command in backticks is never broken.
         for text in PAGES.iter().map(|p| page_text(p, 79)) {
             for line in text.lines() {

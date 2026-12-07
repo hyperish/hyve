@@ -34,7 +34,7 @@ jobs:
         run: cargo test --workspace --locked
       # The Rust tests run `hyve` without a terminal, where it asks nothing.
       # This one types at it in a pseudo-terminal.
-      - name: Answer hyve init's questions in a terminal
+      - name: Answer hyve new's and hyve init's questions in a terminal
         run: |
           cargo build --locked -p hyve
           python3 apps/hyve-cli/tests/terminal.py target/debug/hyve
@@ -64,14 +64,17 @@ jobs:
           cargo clippy -p hyve-tests -p hyve-tests-indirect --all-targets --features hyve-tests/server,hyve-tests-indirect/server --locked -- -D warnings
           cargo test -p hyve-tests -p hyve-tests-indirect --features hyve-tests/server,hyve-tests-indirect/server --locked
       # docs/01-dx-and-dsl.md §2, 설치: the package named `hyve` installs the
-      # command, with no options, and `hyve init` works right after.
+      # command, with no options, and `hyve init` works right after; so does
+      # `hyve new` (docs/04-open-questions.md #15).
       - name: Install the hyve package and create a project with it
         run: |
           cargo install --debug --locked --path crates/hyve --root "$RUNNER_TEMP/installed"
           cd "$RUNNER_TEMP"
           installed/bin/hyve --version
-          installed/bin/hyve init first-app
+          installed/bin/hyve new first-app
           test -f first-app/Cargo.toml
+          mkdir second-app
+          (cd second-app && ../installed/bin/hyve init && test -f Cargo.toml)
       # Every public crate packages and builds from its package alone
       # (docs/05-implementation-plan.md §3, 배포 가능성).
       - name: Package the public crates
@@ -176,7 +179,7 @@ jobs:
           done
 
   # docs/01-dx-and-dsl.md §2, 없는 도구의 설치: on a machine that has Rust and
-  # nothing else, `hyve init` and then `hyve dev` bring up the page. Then
+  # nothing else, `hyve new` and then `hyve dev` bring up the page. Then
   # `hyve build`, with the tools `hyve dev` installed, ships each kind of
   # project `hyve init` makes.
   first-run:
@@ -244,12 +247,12 @@ jobs:
             exit 1
           fi
           test ! -e "${CARGO_HOME:-$HOME/.cargo}/hyve-tools"
-      - name: hyve init, then hyve dev, as a new user types them
+      - name: hyve new, then hyve dev, as a new user types them
         shell: bash
         run: |
           tools="${CARGO_HOME:-$HOME/.cargo}/hyve-tools"
           cd "$RUNNER_TEMP"
-          hyve init notes-app
+          hyve new notes-app
           cd notes-app
           # Whether hyve must download orbic-cli and serge-cli, asked before
           # `hyve dev` starts and checked after it. hyve fetches the release's
@@ -299,7 +302,7 @@ jobs:
             signed="$signed $tool:$version"
           done
           started=$(date +%s)
-          # No option to know: what `init` chose (the defaults here, a
+          # No option to know: what `hyve new` chose (the defaults here, a
           # full-stack app for the web) is what bare `hyve dev` starts.
           test ! -e ios && test ! -e src/main.rs
           hyve dev > "$RUNNER_TEMP/dev.log" 2>&1 &
