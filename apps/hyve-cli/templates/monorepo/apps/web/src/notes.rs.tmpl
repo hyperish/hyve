@@ -5,6 +5,14 @@ use hyve::prelude::*;
 use serge::prelude::*;
 use shared::{NewNote, Note, create_note, list_notes};
 
+/// The screen's last line. `hyve dev` rebuilds and reloads the page and the
+/// desktop window when a file is saved; a phone app is built, not run.
+const HINT: &str = if cfg!(any(target_os = "ios", target_os = "android")) {
+    "Edit {{dir}}src/notes.rs to change this screen."
+} else {
+    "Edit {{dir}}src/notes.rs and save to reload."
+};
+
 #[component]
 pub fn Notes() -> Element {
     let notes = signal(Vec::<Note>::new());
@@ -38,25 +46,38 @@ pub fn Notes() -> Element {
     };
 
     ui! {
-        Card { padding: 16px, gap: 10px,
-            Text { font_size: 20px, font_weight: 700, "{{project}}" }
-            Stack { layout: h_stack, gap: 8px,
-                Input {
-                    grow: 1.0,
-                    value: draft(),
-                    placeholder: "Write a note",
-                    changed(t) => { draft.set(t); },
-                    submitted => { save(); }
+        // One column in the middle of the page, 480px at most.
+        View { grow: 1.0, align: Align::Center, padding_x: 16px, padding_y: 64px, gap: 32px,
+            View { width: 100%, align: Align::Center, gap: 8px,
+                Text { max_width: 100%, font_size: 30px, font_weight: 700, "{{project}}" }
+                Text { "Notes saved by your apps/api server." }
+            }
+            View { width: 100%, max_width: 480px, gap: 12px,
+                Card { layout: h_stack, padding: 12px,
+                    Input {
+                        grow: 1.0,
+                        padding_y: 8px,
+                        value: draft(),
+                        placeholder: "Write a note",
+                        changed(t) => { draft.set(t); },
+                        submitted => { save(); }
+                    }
+                    Button { text: "Add", clicked => { save(); } }
                 }
-                Button { text: "Add", clicked => { save(); } }
+                if !status().is_empty() {
+                    Text { font_size: 14px, "{status()}" }
+                } else if notes().is_empty() {
+                    Card { align: Align::Center, padding_y: 32px, gap: 6px,
+                        Text { font_weight: 600, "No notes yet" }
+                        Text { font_size: 14px, "Write the first one above." }
+                    }
+                }
+                for note in notes() {
+                    key: note.id,
+                    Card { padding_y: 12px, Text { "{note.body}" } }
+                }
             }
-            if !status().is_empty() {
-                Text { "{status()}" }
-            }
-            for note in notes() {
-                key: note.id,
-                Text { "{note.body}" }
-            }
+            Text { font_size: 14px, "{HINT}" }
         }
     }
 }

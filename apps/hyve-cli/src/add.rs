@@ -865,6 +865,7 @@ fn add_steps(args: &[String], intro: bool, rail: &mut bool) -> Result<(), Fail> 
         &name,
         &MemberOptions {
             project: &m.name,
+            folder: &folder,
             workspace: WorkspaceHas {
                 dependencies: &dependencies,
                 package: &package,
