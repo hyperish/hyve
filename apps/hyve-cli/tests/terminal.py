@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Drives `hyve init`, `hyve add` and `hyve remove` in a pseudo-terminal, as
-a person at a keyboard does.
+"""Drives `hyve new`, `hyve init`, `hyve add` and `hyve remove` in a
+pseudo-terminal, as a person at a keyboard does.
 
     python3 terminal.py <path to the hyve executable>
 
@@ -131,7 +131,7 @@ try:
     # 1. Four questions, answered with the keyboard: a typed name, the
     #    second kind (down, enter), Desktop turned on beside Web, and no to
     #    starting now.
-    code, raw, _ = run(work, ["init"], [
+    code, raw, _ = run(work, ["new"], [
         ("Project name", "counter\r"),
         ("What are you building?", DOWN + "\r"),
         ("Where does the UI run?", DOWN + " \r"),
@@ -162,7 +162,7 @@ try:
 
     # 2. Enter three times and `n` is the default: a full-stack app for the
     #    web, named my-app, and nothing of a platform nobody chose.
-    code, raw, _ = run(work, ["init"], [
+    code, raw, _ = run(work, ["new"], [
         ("Project name", "\r"),
         ("What are you building?", "\r"),
         ("Where does the UI run?", "\r"),
@@ -177,7 +177,7 @@ try:
 
     # 3. A name that is taken or cannot name a project is asked again, with
     #    the typed text left to edit.
-    code, raw, _ = run(work, ["init"], [
+    code, raw, _ = run(work, ["new"], [
         ("Project name", "my-app\r"),
         ("already here", BACKSPACE * 6 + "1bad\r"),
         ("cannot name the project", BACKSPACE * 4 + "third\r"),
@@ -221,13 +221,13 @@ try:
 
     # 7. Bare `hyve` and an error, in a terminal.
     code, raw, _ = run(work, [], [])
-    assert code == 0 and "Commands:" in raw and "hyve init" in raw, raw
+    assert code == 0 and "Commands:" in raw and "hyve new" in raw, raw
     code, raw, _ = run(work, ["inot"], [])
     assert code == 2 and "error:" in raw and "did you mean `hyve init`?" in raw, raw
 
     # 8. A monorepo, by keys: the tree, the members list, one profile, the
     #    pinned library and the ports; Cargo reads it as written.
-    code, raw, _ = run(work, ["init"], [
+    code, raw, _ = run(work, ["new"], [
         ("Project name", "mono\r"),
         ("What are you building?", DOWN * 3 + "\r"),
         ("Where does the UI run?", "\r"),
@@ -272,7 +272,7 @@ try:
     for at in range(4):
         steps = answers[:at] + [(answers[at][0], CTRL_C)]
         before = sorted(os.listdir(work))
-        code, raw, modes = run(work, ["init"], steps)
+        code, raw, modes = run(work, ["new"], steps)
         shown = screen(raw)
         assert code == 1, (at, shown)
         assert "Cancelled; nothing was written" in shown, (at, shown)
@@ -281,12 +281,12 @@ try:
         assert tty_restored(modes), (at, modes)
 
     # 10. Esc at the name cancels too.
-    code, raw, modes = run(work, ["init"], [("Project name", ESC)])
+    code, raw, modes = run(work, ["new"], [("Project name", ESC)])
     assert code == 1 and "nothing was written" in screen(raw), screen(raw)
     assert tty_restored(modes) and cursor_shown_last(raw)
 
     # 11. The name is edited in place: arrows, then Ctrl-E (End).
-    code, raw, _ = run(work, ["init"], [
+    code, raw, _ = run(work, ["new"], [
         ("Project name", "ntes" + LEFT * 3 + "o" + CTRL_E + "\r"),
         ("What are you building?", ESC),
     ])
@@ -294,7 +294,7 @@ try:
 
     # 12. A narrow window: rows and messages are cut to fit, so redrawing
     #     leaves nothing behind.
-    code, raw, _ = run(work, ["init"], [
+    code, raw, _ = run(work, ["new"], [
         ("Project name", "1bad\r"),
         ("cannot name", BACKSPACE * 4 + "narrow\r"),
         ("What are you building?", DOWN * 3 + "\r"),
@@ -311,7 +311,7 @@ try:
 
     #     At 80 columns (a default window) nothing a person must read is cut:
     #     every kind's hint is whole, and why a name is refused wraps.
-    code, raw, _ = run(work, ["init"], [
+    code, raw, _ = run(work, ["new"], [
         ("Project name", "1bad\r"),
         ("cannot name", BACKSPACE * 4 + "eighty\r"),
         ("What are you building?", ESC),
@@ -323,7 +323,7 @@ try:
 
     # 13. NO_COLOR while asking: no colour codes at all. The cursor is `_`
     #     at the end of the name and `|` inside it, so moving it is seen.
-    code, raw, _ = run(work, ["init"], [
+    code, raw, _ = run(work, ["new"], [
         ("Project name", "ntes"),
         ("ntes_", LEFT * 3),
         ("n|tes", "o"),
@@ -339,7 +339,7 @@ try:
 
     # 14. A terminal that draws only ASCII (the Linux console) gets only
     #     ASCII, from the header to the result.
-    code, raw, _ = run(work, ["init"], [
+    code, raw, _ = run(work, ["new"], [
         ("Project name", "asc\r"),
         ("What are you building?", DOWN * 3 + "\r"),
         ("Where does the UI run?", "\r"),
@@ -400,7 +400,7 @@ try:
     #     With the name still to be asked, the hint names the folder by
     #     `<name>`, and the name typed after it is the one left out.
     code, raw, _ = run(os.path.join(globbed, "crates"), [
-        "init", "--template", "serge-app", "--platforms", "web", "--no-dev",
+        "new", "--template", "serge-app", "--platforms", "web", "--no-dev",
     ], [("What should it be?", DOWN + "\r"), ("Project name", "later\r")])
     shown = screen(raw)
     assert code == 0 and "crates/<name> goes in globbed's exclude" in raw, shown
@@ -431,12 +431,48 @@ try:
     assert open(os.path.join(here, "notes.txt")).read() == "mine\n"
     named = os.path.join(work, "named")
     os.makedirs(named)
-    code, raw, _ = run(named, ["init"], [
+    code, raw, _ = run(named, ["new"], [
         ("Project name", ".\r"),
         ("What are you building?", ESC),
     ])
     assert code == 1 and "Project name · named" in screen(raw), screen(raw)
     assert os.listdir(named) == []
+    #     Bare `hyve init` is this folder: no name to ask, as `cargo init`.
+    bare_init = os.path.join(work, "bare-init")
+    os.makedirs(bare_init)
+    code, raw, _ = run(bare_init, ["init"], [
+        ("What are you building?", DOWN + "\r"),
+        ("Where does the UI run?", "\r"),
+        ("Start hyve dev now?", "n"),
+    ])
+    shown = screen(raw)
+    assert code == 0 and "Created bare-init · UI app for web" in shown, shown
+    assert "Project name" not in shown and "in this folder" in shown, shown
+    assert os.path.isfile(os.path.join(bare_init, "Cargo.toml"))
+    #     A path typed at the name question is refused there.
+    code, raw, _ = run(work, ["new"], [
+        ("Project name", "a/b\r"),
+        ("takes a path", ESC),
+    ])
+    assert code == 1, screen(raw)
+    assert "a name, not a path (`hyve new <path>` takes a path)" in SGR.sub("", raw), repr(raw)
+    assert not os.path.exists(os.path.join(work, "a")), screen(raw)
+    #     `hyve new --yes` with no name cannot ask it: nothing is written.
+    yes_new = os.path.join(work, "yes-new")
+    os.makedirs(yes_new)
+    code, raw, _ = run(yes_new, ["new", "--yes"], [])
+    assert code == 2 and "needs the name of the folder to make" in raw, screen(raw)
+    assert os.listdir(yes_new) == []
+    #     Bare `hyve init` where a project's files are: `hyve new` is offered
+    #     before anything is asked.
+    has_readme = os.path.join(work, "has-readme")
+    os.makedirs(has_readme)
+    with open(os.path.join(has_readme, "README.md"), "w") as f:
+        f.write("mine\n")
+    code, raw, _ = run(has_readme, ["init"], [])
+    shown = screen(raw)
+    assert code == 1 and "`hyve new <name>` makes a new folder" in shown, shown
+    assert "What are you building?" not in shown, shown
     # 17. `hyve add` and `hyve remove` in a monorepo: the questions, the
     #     result on the rail, the members list kept in order, a name asked
     #     again, and a confirmation typed before deleting what git does not
@@ -446,6 +482,13 @@ try:
     assert code == 0, screen(raw)
     m17 = os.path.join(work, "m17")
     root = os.path.join(m17, "Cargo.toml")
+    #     Bare `hyve init` at its root: no `--force` over the workspace's
+    #     manifest; `hyve add` and `hyve new` instead.
+    before = open(root).read()
+    code, raw, _ = run(m17, ["init"], [])
+    shown = screen(raw)
+    assert code == 1 and "`hyve add` adds an app to it" in shown, shown
+    assert "--force" not in shown and open(root).read() == before, shown
     code, raw, modes = run(m17, ["add"], [
         ("What are you adding?", "\r"),
         ("App name", "\r"),
@@ -627,7 +670,7 @@ try:
     os.makedirs(bare)
     new_machine = {"CARGO_HOME": bare, "PATH": "/usr/bin:/bin"}
     for cols, name, kind in [(40, "n40", DOWN * 3), (80, "n80", "")]:
-        code, raw, _ = run(work, ["init"], [
+        code, raw, _ = run(work, ["new"], [
             ("Project name", name + "\r"),
             ("What are you building?", kind + "\r"),
             ("Where does the UI run?", "\r"),
@@ -702,7 +745,7 @@ try:
     os.makedirs(taken)
     with open(os.path.join(taken, "README.md"), "w") as f:
         f.write("mine\n")
-    code, raw, _ = run(taken, ["init"], [
+    code, raw, _ = run(taken, ["new"], [
         ("Project name", ".\r"),
         ("has a README.md already", ESC),
     ])
@@ -745,7 +788,7 @@ try:
     assert not os.path.exists(os.path.join(work, "MyCoY"))
     #     Typed at the name question, a monorepo takes it too; another
     #     answer asks for the name again, offering its lowercase form.
-    code, raw, _ = run(work, ["init"], [
+    code, raw, _ = run(work, ["new"], [
         ("Project name", "MyCo\r"),
         ("What are you building?", DOWN * 3 + "\r"),
         ("Where does the UI run?", "\r"),
@@ -753,7 +796,7 @@ try:
     ])
     shown = screen(raw)
     assert code == 0 and "Created MyCo · monorepo" in shown, shown
-    code, raw, _ = run(work, ["init"], [
+    code, raw, _ = run(work, ["new"], [
         ("Project name", "MyCoTwo\r"),
         ("What are you building?", DOWN + "\r"),
         ("lowercase, like `my-co-two`", "\r"),
@@ -769,7 +812,7 @@ try:
     for args, steps, said in [
         (["init", "MyCoEighty"], [("What are you building?", "\r")],
          "`hyve init my-co-eighty`"),
-        (["init"], [("Project name", "MyCoEighty\r"), ("What are you building?", "\r"),
+        (["new"], [("Project name", "MyCoEighty\r"), ("What are you building?", "\r"),
                     ("lowercase, like", ESC)], "`my-co-eighty`"),
     ]:
         code, raw, _ = run(work, args, steps, cols=80)

@@ -7,7 +7,7 @@
 //!
 //! Runs `test`, `lint` and `build` on the enclosing Cargo workspace, runs
 //! the frameworks' stages (`hyve-orbic`, `hyve-serge`) for `codegen`,
-//! `build`, `lint` and `dev`, and creates projects with `init`.
+//! `build`, `lint` and `dev`, and creates projects with `new` and `init`.
 //!
 //! Exit codes: `0` success, [`EXIT_FAILED`] the work failed (or the exit code
 //! of the `cargo` command it ran), [`EXIT_USAGE`] unknown command, option or
@@ -46,9 +46,19 @@ const EXIT_FAILED: u8 = 1;
 /// Unknown command, option or template name.
 const EXIT_USAGE: u8 = 2;
 
-const COMMANDS: [&str; 9] = [
-    "init", "add", "remove", "dev", "lint", "test", "build", "codegen", "update",
+const COMMANDS: [&str; 10] = [
+    "new", "init", "add", "remove", "dev", "lint", "test", "build", "codegen", "update",
 ];
+
+/// The command a name stands for: `hyve create` is `hyve new` under the
+/// name vite's users type. It is in no list, and help and suggestions name
+/// `new`.
+fn alias(name: &str) -> &str {
+    match name {
+        "create" => "new",
+        other => other,
+    }
+}
 
 /// Why a command did not succeed.
 enum Fail {
@@ -113,6 +123,7 @@ fn command(args: &[String]) -> Result<(), Fail> {
         help::overview();
         return Ok(());
     };
+    let command = alias(command);
     // `hyve <command> --help`. `update` has pages of its own.
     if let Some(page) =
         help::page(command).filter(|p| p.name != "update" && wants_help(command, rest))
@@ -120,13 +131,13 @@ fn command(args: &[String]) -> Result<(), Fail> {
         help::command(page);
         return Ok(());
     }
-    match command.as_str() {
+    match command {
         "-h" | "--help" => {
             help::overview();
             Ok(())
         }
         "help" => {
-            match rest.first().and_then(|name| help::page(name)) {
+            match rest.first().and_then(|name| help::page(alias(name))) {
                 Some(page) if page.name != "update" => help::command(page),
                 _ => help::overview(),
             }
@@ -140,7 +151,8 @@ fn command(args: &[String]) -> Result<(), Fail> {
         "build" => build(rest),
         "update" => update::run(rest),
         "codegen" => codegen(rest),
-        "init" => init::run(rest),
+        "new" => init::run("new", rest),
+        "init" => init::run("init", rest),
         "add" => add::add(rest),
         "remove" => add::remove(rest),
         "dev" => dev::run(rest, *STARTED.get_or_init(Instant::now)),
@@ -150,14 +162,16 @@ fn command(args: &[String]) -> Result<(), Fail> {
         )),
         "lint" => lint::run(rest),
         other => {
-            let help = suggest(other, COMMANDS).map(|c| format!("did you mean `hyve {c}`?"));
+            // A near miss of `create` is one of `new`.
+            let help = suggest(other, COMMANDS.iter().copied().chain(["create"]))
+                .map(|c| format!("did you mean `hyve {}`?", alias(c)));
             Err(Fail::Usage(format!("unknown command `{other}`"), help))
         }
     }
 }
 
 /// Whether `-h` or `--help` is among a command's arguments, wherever it is
-/// (`hyve init my-app --help`, as `cargo new my-app --help`). Not past `--`,
+/// (`hyve new my-app --help`, as `cargo new my-app --help`). Not past `--`,
 /// which `hyve test` passes on to the tests, nor past `lint --expand`, which
 /// passes on to `cargo expand`.
 fn wants_help(command: &str, rest: &[String]) -> bool {
@@ -217,7 +231,7 @@ fn cargo_options(command: &str, args: &[String], accepts: &[&str]) -> Result<Car
 
 fn unknown_option(command: &str, option: &str, known: &[&str]) -> Fail {
     // The commands that make or change members take no `--package`.
-    let package = !matches!(command, "init" | "add" | "remove");
+    let package = !matches!(command, "new" | "init" | "add" | "remove");
     let known: Vec<&str> = known
         .iter()
         .copied()
@@ -384,7 +398,7 @@ fn codegen(args: &[String]) -> Result<(), Fail> {
         .map(|_| ())
 }
 
-/// `hyve dev`, started by another command (`init`'s "Start hyve dev now?",
+/// `hyve dev`, started by another command (`new`'s "Start hyve dev now?",
 /// after it changed into the new project). Its "ready in" counts from this
 /// call, so the time spent answering questions is not in it.
 pub(crate) fn dev(args: &[String]) -> Result<(), Fail> {
@@ -424,7 +438,7 @@ mod tests {
     fn help_is_asked_for_anywhere_before_what_is_passed_on() {
         for (command, rest) in [
             ("init", &["--help"][..]),
-            ("init", &["my-app", "--help"]),
+            ("new", &["my-app", "--help"]),
             ("add", &["ui", "admin", "-h"]),
             ("dev", &["web", "--help"]),
             ("lint", &["--help"]),
@@ -432,7 +446,7 @@ mod tests {
             assert!(wants_help(command, &args(rest)), "{command} {rest:?}");
         }
         for (command, rest) in [
-            ("init", &["my-app"][..]),
+            ("new", &["my-app"][..]),
             ("test", &["--", "--help"]),
             ("lint", &["--expand", "--help"]),
         ] {

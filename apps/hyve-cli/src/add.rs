@@ -231,7 +231,7 @@ impl Monorepo {
                 "add" => Fail::Failed(
                     format!("{package} is one package; `hyve add` adds apps to a monorepo"),
                     Some(
-                        "start one with `hyve init <name> --template monorepo`; turning a package into a monorepo in place is not in this release"
+                        "start one with `hyve new <name> --template monorepo`; turning a package into a monorepo in place is not in this release"
                             .into(),
                     ),
                 ),
@@ -505,7 +505,7 @@ fn not_a_workspace(command: &str, stderr: &str) -> Fail {
         return Fail::Failed(
             format!("no Cargo workspace here: {cargo_says}"),
             Some(format!(
-                "`hyve {command}` works in a monorepo; `hyve init <name> --template monorepo` makes one"
+                "`hyve {command}` works in a monorepo; `hyve new <name> --template monorepo` makes one"
             )),
         );
     };
@@ -593,14 +593,14 @@ pub(crate) fn add(args: &[String]) -> Result<(), Fail> {
     run_add(args, true)
 }
 
-/// `hyve init` inside a monorepo, answered "an app in it": the same as
-/// [`add`], under the header `hyve init` drew already.
+/// `hyve new` or `hyve init` inside a monorepo, answered "an app in it":
+/// the same as [`add`], under the header that command drew already.
 pub(crate) fn add_after_init(args: &[String]) -> Result<(), Fail> {
     run_add(args, false)
 }
 
 fn run_add(args: &[String], intro: bool) -> Result<(), Fail> {
-    // Under `hyve init`, its header is drawn already.
+    // Under `hyve new` or `hyve init`, its header is drawn already.
     let mut rail = !intro && term::interactive();
     let result = add_steps(args, intro, &mut rail);
     if rail { close_rail(result) } else { result }
