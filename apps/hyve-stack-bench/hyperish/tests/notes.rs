@@ -1,8 +1,8 @@
 //! Run `hyve test` to exercise the notes backend on an in-memory SQLite database.
 #![cfg(feature = "server")]
 
-use orbic::{Cache, Db, TestClient};
 use notes::*;
+use orbic::{Cache, Db, TestClient};
 
 async fn fixture() -> (Db, TestClient) {
     let db = Db::in_memory().await;
@@ -15,7 +15,9 @@ async fn creating_a_note_persists_its_id_and_title() {
     let (db, client) = fixture().await;
     let created = client
         .post("/v1/notes")
-        .json(&NewNote { title: "first".into() })
+        .json(&NewNote {
+            title: "first".into(),
+        })
         .send()
         .await;
     assert!(created.status().is_success(), "{}", created.status());
@@ -28,7 +30,11 @@ async fn creating_a_note_persists_its_id_and_title() {
 async fn invalid_notes_are_rejected_without_writing_a_row() {
     let (db, client) = fixture().await;
     for body in [String::new(), "x".repeat(121)] {
-        let response = client.post("/v1/notes").json(&NewNote { title: body }).send().await;
+        let response = client
+            .post("/v1/notes")
+            .json(&NewNote { title: body })
+            .send()
+            .await;
         assert_eq!(response.status(), 400);
         assert_eq!(response.error().code(), "invalid_request");
     }
