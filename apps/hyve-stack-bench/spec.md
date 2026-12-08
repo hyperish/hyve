@@ -56,8 +56,13 @@ All routes are under `/v1` and speak JSON. Success bodies are
 14. One command starts development: the API server and the page, rebuilt and
     reloaded when a source file is saved. The page reloads itself (or swaps
     in the change) without the user pressing reload.
-15. The API port and page port can be chosen (hyperish: `APP_ADDR` and
-    `[serge] api_proxy` in `hyve.toml`; bun: `API_PORT` and `PAGE_PORT`).
+15. The API port and page port can be chosen (bun: `API_PORT` and
+    `PAGE_PORT`; hyperish from hyve 0.1.3: `server-port` and `dev-port`
+    under `[package.metadata.hyve]` in `Cargo.toml`, with `[serge]
+    api_proxy` in `hyve.toml` naming the API). hyve 0.1.2, which the
+    2026-12-03 race used, chooses only the API port (`APP_ADDR` and
+    `[serge] api_proxy`); its page server takes 8080 or the next free
+    port.
 16. One command makes the production build: the page's static files and the
     API server, both optimized.
 17. Server tests cover create, list, and the validation refusal, and pass.

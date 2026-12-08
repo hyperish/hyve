@@ -13,7 +13,7 @@ const files = process.argv.slice(2).map((f) => ({ f, j: JSON.parse(fs.readFileSy
 const race = files.find((x) => x.f.endsWith("/race.json") || x.f === "race.json")?.j;
 const raced = files.filter((x) => /(^|\/)race-[^/]+\.json$/.test(x.f)).map((x) => x.j);
 const runs = files.filter((x) => x.j.cold).map((x) => x.j);
-const order = ["hyperish-0.1.2", "hyperish-main", "bun"];
+const order = ["hyperish-0.1.2", "hyperish-main", "hyperish-latest", "bun"];
 runs.sort((a, b) => order.indexOf(a.stack) - order.indexOf(b.stack));
 
 const stats = (xs) => {

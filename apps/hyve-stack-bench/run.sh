@@ -15,7 +15,7 @@ cd "$(dirname "$0")"
 # A new folder per run, so the dated results next to it stay as measured.
 out=${OUT:-results/run-$(date +%Y-%m-%d-%H%M)}
 mkdir -p "$out/raw"
-for stack in ${STACKS:-bun hyperish-0.1.2 hyperish-main}; do
+for stack in ${STACKS:-bun hyperish-0.1.2 hyperish-main hyperish-latest}; do
   node harness/bench.mjs --stack "$stack" --out "$out/raw/$stack.json" "$@"
 done
 node harness/report.mjs "$out"/raw/*.json | tee "$out/tables.md"

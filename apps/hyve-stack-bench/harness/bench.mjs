@@ -1,6 +1,6 @@
 // The measurement runner. One stack per invocation:
 //
-//   node harness/bench.mjs --stack <bun|hyperish-0.1.2|hyperish-main> \
+//   node harness/bench.mjs --stack <bun|hyperish-0.1.2|hyperish-main|hyperish-latest> \
 //     [--phases cold,warm,edit,build,load] [--runs 3] [--work <dir>] [--out <file>]
 //
 // Everything is built under --work (default $TMPDIR/hyve-stack-bench), never
@@ -18,6 +18,7 @@ import zlib from "node:zlib";
 import { chromium } from "playwright-core";
 import { accept } from "./accept.mjs";
 import { chromePath } from "./chrome.mjs";
+import { layHyperish } from "./overlay.mjs";
 
 const { values: opt } = parseArgs({
   options: {
@@ -60,6 +61,13 @@ const STACKS = {
     kind: "hyperish",
     install: ["cargo", "install", "--git", "https://github.com/hyperish/hyve", "--rev", HYVE_MAIN_REV, "--features", "cli", "hyve"],
     init: ["hyve", "init", "notes", "--template", "fullstack", "--platforms", "web"],
+  },
+  // The newest hyve on crates.io when the run starts (each cold run records
+  // which, from `hyve --version`).
+  "hyperish-latest": {
+    kind: "hyperish",
+    install: ["cargo", "install", "hyve"],
+    init: ["hyve", "init", "notes", "--template", "fullstack", "--platforms", "web", "--no-dev"],
   },
   bun: { kind: "bun" },
 };
@@ -277,22 +285,23 @@ function envFor(runDir) {
 
 const app = (runDir) => path.join(runDir, "notes");
 
-/** Creates the project in runDir; returns the timed steps. */
+/** Creates the project in runDir; returns the timed steps and, for hyperish, the hyve it used. */
 function scaffold(runDir, env, logFile) {
   const steps = {};
   if (stack.kind === "hyperish") {
     steps.install = secs(run(stack.install, { cwd: runDir, env, logFile }).ms);
     steps.init = secs(run(stack.init, { cwd: runDir, env, logFile }).ms);
-    copyDir(path.join(BENCH, "hyperish"), app(runDir));
-    const toml = path.join(app(runDir), "hyve.toml");
-    fs.writeFileSync(toml, fs.readFileSync(toml, "utf8").replace("127.0.0.1:3000", `127.0.0.1:${API_PORT}`));
+    const version = run(["hyve", "--version"], { cwd: runDir, env, logFile }).out.trim();
+    // The reference files, the API port, and what this hyve's template
+    // needs on top (harness/overlay.mjs).
+    return { steps, hyve: { version, ...layHyperish(app(runDir), { apiPort: API_PORT, pagePort: PAGE_PORT, hyve: version }) } };
   } else {
     steps.create = secs(run([BUN, "create", "vite", "notes", "--template", "react-ts", "--no-interactive"], { cwd: runDir, env, logFile }).ms);
     for (const p of ["src/App.css", "src/assets", "public/icons.svg"]) rmrf(path.join(app(runDir), p));
     copyDir(path.join(BENCH, "bun"), app(runDir));
     steps.install = secs(run([BUN, "install"], { cwd: app(runDir), env, logFile }).ms);
   }
-  return steps;
+  return { steps };
 }
 
 function devCommand() {
@@ -301,7 +310,11 @@ function devCommand() {
 
 /** Starts dev; resolves when the page renders "Notes" and /v1/notes answers through it. */
 async function devUntilReady(runDir, env, browser, logFile) {
-  for (const p of [API_PORT, ...(stack.kind === "bun" ? [PAGE_PORT] : [])]) {
+  // hyperish chooses its page port only where scaffold() declared it
+  // (hyve 0.1.3 and later); otherwise serge takes 8080 or the next free one.
+  const pagePort = stack.kind === "bun"
+    || new RegExp(`^dev-port = ${PAGE_PORT}$`, "m").test(fs.readFileSync(path.join(app(runDir), "Cargo.toml"), "utf8"));
+  for (const p of [API_PORT, ...(pagePort ? [PAGE_PORT] : [])]) {
     if (!portFree(p)) throw new Error(`port ${p} is taken; pass --api-port/--page-port`);
   }
   const t0 = now();
@@ -335,7 +348,7 @@ async function cold(browser) {
     log(`cold run ${i}/${RUNS}`);
     const net0 = netBytesIn();
     const t0 = now();
-    const steps = scaffold(runDir, env, logFile);
+    const { steps, hyve } = scaffold(runDir, env, logFile);
     const dev = await devUntilReady(runDir, env, browser, logFile);
     const total = now() - t0;
     const r = {
@@ -343,6 +356,7 @@ async function cold(browser) {
       total: secs(total),
       netInBytes: netBytesIn() - net0,
       loadavg: os.loadavg().map((x) => +x.toFixed(2)),
+      ...(hyve && { hyve }),
     };
     await dev.page.close();
     await stop(dev.proc);
@@ -494,15 +508,15 @@ async function edit(browser) {
   }
 }
 
+// In hyve 0.1.2 and at 485f5888, `hyve build` does not build the server
+// binary (it needs the `server` feature), so production needs this as well.
+// Later `hyve build` builds it itself, with the features the package
+// declares, at the path load() starts it from; there build() leaves this
+// step out instead of building it again with the default features.
+const SERVER_BUILD = ["cargo", "build", "--release", "--features", "server", "--bin", "notes-server"];
+
 function buildSteps() {
-  if (stack.kind === "hyperish") {
-    return [
-      ["hyve", "build"],
-      // `hyve build` does not build the server binary (it needs the `server`
-      // feature), so production needs this as well.
-      ["cargo", "build", "--release", "--features", "server", "--bin", "notes-server"],
-    ];
-  }
+  if (stack.kind === "hyperish") return [["hyve", "build"], SERVER_BUILD];
   return [[BUN, "run", "build"], [BUN, "build", "--minify", "--target", "bun", "server/index.ts", "--outfile", "build/server.js"]];
 }
 
@@ -513,7 +527,7 @@ async function build() {
   const logFile = path.join(runDir, "log.txt");
   // A failing step is recorded (its time is null) and the others still run.
   result.buildErrors = [];
-  const steps = () => buildSteps().map((argv) => {
+  const time = (argv) => {
     try {
       return secs(run(argv, { cwd: dir, env, logFile }).ms);
     } catch (e) {
@@ -522,14 +536,29 @@ async function build() {
       log(`FAILED: ${argv.join(" ")}: ${message}`);
       return null;
     }
-  });
+  };
+  // Whether `hyve build` leaves the server binary itself: seen once, after
+  // the first `hyve build` that succeeds on a clean target/release, and kept
+  // for the rebuilds, where an earlier binary is still there.
+  delete result.hyveBuildsServer;
+  const steps = (clean = false) => {
+    const times = [];
+    for (const argv of buildSteps()) {
+      if (argv === SERVER_BUILD && result.hyveBuildsServer) continue;
+      times.push(time(argv));
+      if (clean && argv[0] === "hyve" && result.hyveBuildsServer === undefined && times.at(-1) !== null) {
+        result.hyveBuildsServer = fs.existsSync(path.join(dir, "target/release/notes-server"));
+      }
+    }
+    return times;
+  };
   const total = (xs) => (xs.every((x) => x !== null) ? +xs.reduce((a, b) => a + b, 0).toFixed(3) : null);
   result.build = [];
   for (let i = 1; i <= RUNS; i++) {
     for (const p of stack.kind === "hyperish"
       ? ["target/release", "target/wasm32-unknown-unknown/release", "target/serge"]
       : ["dist", "build", "node_modules/.tmp", "node_modules/.vite"]) rmrf(path.join(dir, p));
-    const s = steps();
+    const s = steps(true);
     result.build.push({ steps: s, total: total(s) });
     log(`build ${i}: ${JSON.stringify(s)}`);
     save();

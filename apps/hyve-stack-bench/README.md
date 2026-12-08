@@ -12,12 +12,12 @@ lighter and smaller? Results: [`results/2026-12-03-m5pro.md`](results/2026-12-03
 
 | | hyperish | bun |
 |---|---|---|
-| start | `hyve init notes --template fullstack` | `bun create vite notes --template react-ts` |
+| start | `hyve init notes --template fullstack` (`--platforms web` on `main`, `--platforms web --no-dev` for the latest release) | `bun create vite notes --template react-ts` |
 | UI | serge, compiled to WebAssembly | React 19, bundled by vite |
 | API | orbic `#[server]` functions | hono on `Bun.serve` |
 | storage | SQLite through orbic (sqlx) | `bun:sqlite` |
 | dev | `hyve dev --web` | `bun run dev` (`bun --watch` + vite) |
-| production | `hyve build` + `cargo build --release --features server --bin notes-server` | `bun run build` (`tsc -b`, `vite build`, `bun build --compile`) |
+| production | `hyve build`, plus `cargo build --release --features server --bin notes-server` in hyve 0.1.2 and at `main` `485f5888`, whose `hyve build` does not build the server | `bun run build` (`tsc -b`, `vite build`, `bun build --compile`) |
 
 Both implement [`spec.md`](spec.md): a page listing notes with a form to add
 one (title 1–120 characters, refusal shown inline), `GET`/`POST /v1/notes`
@@ -26,18 +26,37 @@ string the edit test changes). [`harness/accept.mjs`](harness/accept.mjs)
 checks the spec's rules against a running app in headless Chromium; both
 reference apps pass it.
 
-hyperish is measured twice: as a new user gets it (`cargo install hyve`,
-0.1.2 from crates.io) and from `main` at the revision in `HYVE_MAIN_REV`
-(`cargo install --git`). Both use the same orbic and serge (0.1.2); `main`
-changes the CLI and the template (web only by default).
+hyperish is measured by version, as three stacks:
+
+- `hyperish-0.1.2`: hyve 0.1.2 from crates.io (`cargo install hyve
+  --version =0.1.2`), the published release when the dated results were
+  taken (2026-12-03).
+- `hyperish-main`: `main` at `485f5888` (2026-12-02), or the revision in
+  `HYVE_MAIN_REV` (`cargo install --git`). At `485f5888` it uses the same
+  orbic and serge as 0.1.2 and changes the CLI and the template (web only by
+  default). `HYVE_MAIN_REV=<commit>` measures a newer `main`.
+- `hyperish-latest`: the newest hyve on crates.io when the run starts
+  (`cargo install hyve`; 0.1.4 on 2026-12-08). Each cold run records the
+  version it got. The dated results predate this stack.
+
+Newer hyve needs two changes on top of `hyperish/`, which
+[`harness/overlay.mjs`](harness/overlay.mjs) makes after `hyve init`. When
+the generated `Cargo.toml` puts serge behind a `ui` feature (hyve 0.1.4 and
+later, whose server is built without it), the serge import and the `Notes`
+screen get `#[cfg(feature = "ui")]`. When `hyve --version` is 0.1.3 or
+later, `[package.metadata.hyve]` gets the harness's ports. The files in
+`hyperish/` carry no cfg themselves: 0.1.2's template has no `ui` feature,
+and its screen would disappear.
 
 ## Layout
 
 - `spec.md`: the app, as numbered rules. Also the race brief's requirement.
-- `hyperish/`: files laid over what `hyve init --template fullstack` makes.
+- `hyperish/`: files laid over what `hyve init --template fullstack` makes
+  (by `harness/overlay.mjs`).
 - `bun/`: files laid over what `bun create vite --template react-ts` makes.
 - `harness/bench.mjs`: the runner (phases below). `harness/report.mjs`
   turns its JSON into tables. `harness/accept.mjs`: the acceptance check.
+  `harness/overlay.mjs`: lays `hyperish/` over a new project.
 - `race/`: the two-agent race: the brief, and the `x` wrapper that logs
   every command the agents run.
 - `results/`: dated results, with the raw JSON in `results/raw/`.
@@ -58,15 +77,21 @@ changes the CLI and the template (web only by default).
 ```sh
 ./run.sh                          # all stacks and phases, 3 runs each
 STACKS=bun ./run.sh --runs 1      # one stack, one run
+STACKS=hyperish-latest ./run.sh   # the newest hyve on crates.io
+HYVE_MAIN_REV=<commit> STACKS=hyperish-main ./run.sh   # a newer main
 node harness/bench.mjs --stack hyperish-main --phases warm,edit --work /tmp/b
 ```
 
 Needs rustup (stable, with the `wasm32-unknown-unknown` target), bun, node,
 `oha` (`cargo install oha`), git, `sqlite3`, and Chrome or Playwright's
-headless shell (`CHROME=` to choose). Ports 4517 (API) and 4518 (bun's
-page) by default (`--api-port`, `--page-port`); serge's page server takes
-8080 or the next free port. A hyperish cold run downloads about 0.9 GB and
-needs about 6 GB of disk while it runs.
+headless shell (`CHROME=` to choose). Ports 4517 (API) and 4518 (the page)
+by default (`--api-port`, `--page-port`). hyperish gets the API port through
+`APP_ADDR` and `[serge] api_proxy`; with hyve 0.1.3 and later the harness
+also writes both ports as `server-port` and `dev-port` under
+`[package.metadata.hyve]`. In hyve 0.1.2 and at `485f5888` the page port
+cannot be chosen: serge's page server takes 8080 or the next free port. A
+hyperish cold run of 0.1.2 or `485f5888` downloads about 0.9 GB and needs
+about 6 GB of disk while it runs.
 
 The race (`race/brief.md`) is run by hand: give two agents the brief at the
 same moment, then measure each finished project with
