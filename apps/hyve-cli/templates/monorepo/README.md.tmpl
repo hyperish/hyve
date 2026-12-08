@@ -79,8 +79,9 @@ sees each client's address. With the proxy on another machine (the server
 on `0.0.0.0` in a container), set `APP_TRUSTED_PROXY` to the proxy's
 addresses; the server then answers only what the proxy forwards with
 `X-Forwarded-Proto: https`. SIGTERM or Ctrl-C stops it: it finishes running
-requests (30 s at most) and exits. Servers added with `hyve add api` read
-`migrations/` from the workspace when they start and serve no page.
+requests (30 s at most) and exits. Servers added with `hyve add api` carry
+the root's `migrations/` the same way (their own `build.rs`), read the same
+variables apart from `APP_SITE_DIR`, stop the same way, and serve no page.
 
 ## Tools
 

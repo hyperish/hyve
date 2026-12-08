@@ -264,6 +264,8 @@ def build_added_api():
     if code != 0:
         return f"`hyve build` exited {code} in {ws}"
     exe = os.path.join(target_dir(ws), "release", "pings" + EXE)
+    if not os.path.isfile(exe):
+        return f"`hyve build` in {ws} left no {exe}"
     built = os.path.join(folder, "run-as-built")
     os.mkdir(built)
     problem = serve(exe, None, built, {}, health=True)
