@@ -111,7 +111,11 @@ fn http_config() -> HttpConfig {
 /// is on the dev port; this one is the last build's.
 fn page_dir() -> std::io::Result<Option<PathBuf>> {
     if let Some(dir) = std::env::var_os("APP_SITE_DIR") {
-        return Ok((!dir.is_empty()).then(|| dir.into()));
+        if dir.is_empty() {
+            return Ok(None);
+        }
+        // Absolute now: `main` then moves to the workspace's root.
+        return std::path::absolute(dir).map(Some);
     }
     let exe = std::env::current_exe()?;
     let built = exe

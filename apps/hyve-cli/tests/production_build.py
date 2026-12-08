@@ -23,6 +23,10 @@ a new SQLite file. It must answer the page at `/` and every asset of the
 bundle's manifest when it has a page, and `/v1/notes` (which needs its
 compiled-in migrations), and exit 0 on SIGTERM.
 
+The monorepo's server is also started in apps/api, inside the project,
+with a relative APP_SITE_DIR naming a copy of the page beside it: it moves
+to the project's root when it starts, and must still find that page.
+
 `added-api` is a server `hyve add api` adds to a Cargo workspace that has
 no hyve.toml and no migrations/. `hyve add` makes an empty migrations/;
 the server built then must start from an empty folder and answer
@@ -228,6 +232,22 @@ def deploy(target, folder, server, page):
     return None
 
 
+def from_inside(target, project, server, page):
+    """The monorepo's server moves to the folder that holds hyve.toml when
+    it starts, so a relative APP_SITE_DIR must be read from the folder it
+    was started in before that: here apps/api, with the page copied
+    beside it."""
+    exe = os.path.join(target, server + EXE)
+    inside = os.path.join(project, "apps", "api")
+    copy = os.path.join(inside, "page-copy")
+    shutil.copytree(os.path.join(target, page), copy)
+    try:
+        problem = serve(exe, copy, inside, {"APP_SITE_DIR": "page-copy"})
+    finally:
+        shutil.rmtree(copy, ignore_errors=True)
+    return problem and f"started in apps/api with APP_SITE_DIR=page-copy: {problem}"
+
+
 def copy_away(exe, elsewhere):
     """A copy of `exe` in `elsewhere`/bin."""
     os.makedirs(os.path.join(elsewhere, "bin"))
@@ -316,6 +336,8 @@ def build(key):
         return f"`hyve build` in {project} left no " + ", ".join(missing)
     if serves:
         problem = deploy(target, folder, *serves)
+        if not problem and key == "monorepo":
+            problem = from_inside(target, project, *serves)
         if problem:
             return f"{key}: the server {problem} (in {folder})"
         what = "the page and /v1" if serves[1] else "/v1"

@@ -1339,6 +1339,9 @@ mod tests {
             // apps/web's.
             let main = file(&monorepo, "apps/api/src/main.rs").unwrap();
             assert_eq!(main.contains("const PAGE: &str = \"web\";"), platforms.web);
+            // It moves to the workspace's root, so a relative APP_SITE_DIR
+            // is made absolute first.
+            assert_eq!(main.contains("std::path::absolute(dir)"), platforms.web);
         }
     }
 
