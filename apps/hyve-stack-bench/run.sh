@@ -15,7 +15,14 @@ cd "$(dirname "$0")"
 # A new folder per run, so the dated results next to it stay as measured.
 out=${OUT:-results/run-$(date +%Y-%m-%d-%H%M)}
 mkdir -p "$out/raw"
+# A stack that fails (hyperish-latest is whatever crates.io serves today)
+# does not stop the others or the tables; the run still exits 1.
+failed=
 for stack in ${STACKS:-bun hyperish-0.1.2 hyperish-main hyperish-latest}; do
-  node harness/bench.mjs --stack "$stack" --out "$out/raw/$stack.json" "$@"
+  node harness/bench.mjs --stack "$stack" --out "$out/raw/$stack.json" "$@" || failed="$failed $stack"
 done
 node harness/report.mjs "$out"/raw/*.json | tee "$out/tables.md"
+if [ -n "$failed" ]; then
+  echo "failed:$failed" >&2
+  exit 1
+fi
