@@ -380,9 +380,10 @@ jobs:
       # docs/01-dx-and-dsl.md §2, 풀스택 앱의 프로덕션 빌드: `hyve build`
       # leaves the page bundle and the server (and the desktop app when it
       # was chosen). The projects share one target directory. §2, 배포: each
-      # server that serves a page is started from an empty folder on a free
-      # loopback port, must answer the page, its assets and /v1/notes, and
-      # must exit 0 on SIGTERM.
+      # server is started from an empty folder on a free loopback port, must
+      # answer the page and its assets when it has one and /v1/notes (a
+      # `hyve add api` server: /v1/health, then its table after a migration
+      # is added), and must exit 0 on SIGTERM.
       - name: hyve build on each kind of project hyve init makes, then run its server
         shell: bash
         env:

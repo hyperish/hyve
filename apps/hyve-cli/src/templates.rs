@@ -56,7 +56,7 @@ const SERGE_APP: Files = files!("serge-app":
     "Cargo.toml", "README.md", "gitignore", "src/lib.rs", "src/main.rs",
 );
 const ORBIC_SERVICE: Files = files!("orbic-service":
-    "Cargo.toml", "hyve.toml", "README.md", "gitignore", "migrations/0001_notes.sql",
+    "Cargo.toml", "hyve.toml", "README.md", "gitignore", "migrations/0001_notes.sql", "build.rs",
     "src/lib.rs", "src/main.rs",
 );
 /// The monorepo's root: the workspace, its one `hyve.toml` and its one
@@ -91,7 +91,7 @@ const MEMBER_UI: Files = &[
 /// `hyve add api`: one `GET /v1/health` route and its test, all in the server
 /// binary (a library would be empty without `server`, and Cargo warns about
 /// its unused dependencies then).
-const MEMBER_API: Files = files!("member-api": "Cargo.toml", "src/main.rs");
+const MEMBER_API: Files = files!("member-api": "Cargo.toml", "build.rs", "src/main.rs");
 /// `hyve add lib`: one function and its doctest.
 const MEMBER_LIB: Files = files!("member-lib": "Cargo.toml", "src/lib.rs");
 /// The Xcode project of an app that runs on iOS, inside the app's folder.
@@ -1224,10 +1224,7 @@ mod tests {
             let connected = main.find("Db::from_config()").unwrap();
             assert!(moved < connected, "{main}");
         }
-        // A `hyve add api` server still reads the root's `migrations/`;
-        // apps/api has them compiled in (the next test).
-        let member = file(&member, "src/main.rs").unwrap();
-        assert!(member.contains("Path::new(\"migrations\")"), "{member}");
+        // Both have the root's `migrations/` compiled in (the next test).
         let ignored = file(&files, ".gitignore").unwrap();
         assert!(ignored.lines().any(|l| l == "*.sqlite"), "{ignored}");
     }
@@ -1237,15 +1234,24 @@ mod tests {
     /// `migrations/` beside `hyve.toml` into it, where reading the folder at
     /// start would find the working folder's, or none and no error. It stops
     /// on SIGTERM, as process managers stop it, and takes a TLS proxy on
-    /// another machine from `APP_TRUSTED_PROXY`.
+    /// another machine from `APP_TRUSTED_PROXY`. So do the `orbic-service`
+    /// server and one `hyve add api` adds.
     #[test]
     fn the_built_server_carries_its_migrations_and_stops_on_sigterm() {
+        let service = render("orbic-service", "my-app", Platforms::default());
+        let member = render_member(
+            MemberKind::Api,
+            "billing",
+            &member_options(WorkspaceHas::MONOREPO, Platforms::DEFAULT),
+        );
         for platforms in every_choice() {
             let fullstack = render("fullstack", "my-app", platforms);
             let monorepo = render("monorepo", "my-app", platforms);
             for (files, server, script) in [
                 (&fullstack, "src/bin/server.rs", "build.rs"),
                 (&monorepo, "apps/api/src/main.rs", "apps/api/build.rs"),
+                (&service, "src/main.rs", "build.rs"),
+                (&member, "src/main.rs", "build.rs"),
             ] {
                 let main = file(files, server).unwrap();
                 let why = format!("{server} for {platforms:?}:\n{main}");
@@ -1269,9 +1275,14 @@ mod tests {
                     assert!(script.contains(needed), "{needed}: {script}");
                 }
             }
-            // The monorepo's migrations are at the root, beside hyve.toml.
-            let script = file(&monorepo, "apps/api/build.rs").unwrap();
-            assert!(script.contains("join(\"hyve.toml\")"), "{script}");
+            // The monorepo's migrations are at the root, beside hyve.toml,
+            // and so are those of the workspace a server is added to.
+            for script in [
+                file(&monorepo, "apps/api/build.rs").unwrap(),
+                file(&member, "build.rs").unwrap(),
+            ] {
+                assert!(script.contains("join(\"hyve.toml\")"), "{script}");
+            }
         }
     }
 

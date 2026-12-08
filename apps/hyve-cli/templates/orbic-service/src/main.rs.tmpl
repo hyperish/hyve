@@ -1,16 +1,22 @@
 //! The server: `hyve dev` runs it with a local database; `cargo run`
 //! uses `[orbic] database_url` in hyve.toml. It listens on `APP_ADDR`
-//! (default `127.0.0.1:3000`).
+//! (default `127.0.0.1:3000`). The migrations are compiled in (`build.rs`),
+//! so the built executable runs from any folder.
 
-use orbic::{Cache, Db, Migrations};
+use orbic::{Cache, Db, HttpConfig, Migrations};
 
 use {{crate}}::app;
+
+/// The `.sql` files of `migrations/`, in name order (`build.rs`).
+const MIGRATIONS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/migrations.rs"));
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let db = Db::from_config().await?;
-    db.migrate(&Migrations::from_dir("migrations".as_ref())?)
-        .await?;
+    let migrations = MIGRATIONS
+        .iter()
+        .map(|&(name, sql)| (name.into(), sql.into()));
+    db.migrate(&Migrations::new(migrations)).await?;
     #[cfg(feature = "cache-redis")]
     let cache = Cache::from_env().await?;
     #[cfg(not(feature = "cache-redis"))]
@@ -30,9 +36,38 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "{} on http://{addr}/v1/notes (Ctrl-C stops)",
         env!("CARGO_PKG_NAME")
     );
-    orbic::serve(app(db, cache), listener, async {
-        let _ = tokio::signal::ctrl_c().await;
-    })
-    .await?;
+    let app = app(db, cache).provide(http_config());
+    orbic::serve(app, listener, stopped()).await?;
     Ok(())
+}
+
+/// HTTP settings. The server answers plain HTTP only on loopback; behind a
+/// TLS proxy on another machine, `APP_TRUSTED_PROXY` lists the proxy's
+/// address ranges (`10.0.0.0/8,fd00::/8`), and the server answers what it
+/// forwards with `X-Forwarded-Proto: https`.
+fn http_config() -> HttpConfig {
+    let ranges = std::env::var("APP_TRUSTED_PROXY").unwrap_or_default();
+    ranges
+        .split(',')
+        .map(str::trim)
+        .filter(|range| !range.is_empty())
+        .fold(HttpConfig::default(), HttpConfig::trusted_proxy)
+}
+
+/// Resolves at Ctrl-C or, on Unix, SIGTERM (`kill`, `docker stop`,
+/// systemd): the server takes no new requests, finishes the running ones
+/// (30 s at most), and exits with 0.
+async fn stopped() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        if let Ok(mut term) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = term.recv() => {}
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }

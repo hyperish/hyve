@@ -14,13 +14,20 @@ runs on the desktop. The framework tools must already be where `hyve` finds
 them: `hyve dev` installs them, `hyve build` does not. With
 CARGO_TARGET_DIR set the builds share it (the projects' names differ).
 
-A server that serves a page is then started twice from an empty folder, so
-without the project's hyve.toml and migrations/: as built, where it finds
-the page itself, and copied elsewhere with APP_SITE_DIR naming a copy of
-the page. Each time it listens on a free loopback port the system picks
-(APP_ADDR=127.0.0.1:0, never 3000 or 8080) and gets a new SQLite file.
-It must answer the page at `/`, every asset of the bundle's manifest, and
-`/v1/notes` (which needs its compiled-in migrations), and exit 0 on SIGTERM.
+Each server is then started twice from an empty folder, so without the
+project's hyve.toml and migrations/: as built, and copied elsewhere. A
+server that serves a page finds it itself as built, and is given a copy of
+it with APP_SITE_DIR when copied. Each time it listens on a free loopback
+port the system picks (APP_ADDR=127.0.0.1:0, never 3000 or 8080) and gets
+a new SQLite file. It must answer the page at `/` and every asset of the
+bundle's manifest when it has a page, and `/v1/notes` (which needs its
+compiled-in migrations), and exit 0 on SIGTERM.
+
+`added-api` is a server `hyve add api` adds to a Cargo workspace that has
+no hyve.toml and no migrations/. `hyve add` makes an empty migrations/;
+the server built then must start from an empty folder and answer
+`/v1/health`. With a migration added and the server built again, the copy
+run elsewhere must have created its table.
 """
 import json, os, queue, re, shutil, signal, subprocess, sys, tempfile, threading, time
 import urllib.error, urllib.request
@@ -29,8 +36,8 @@ HYVE = os.path.abspath(sys.argv[1])
 EXE = ".exe" if os.name == "nt" else ""
 
 # project: (name, `hyve init` options, files `hyve build` leaves in the
-# target directory, and the server that serves the page with the page's
-# folder, both in the target directory, or None)
+# target directory, and the server with the folder of the page it serves
+# (None without one), both in the target directory, or None)
 PROJECTS = {
     # What bare `hyve init` makes: a full-stack app for the web.
     "fullstack": (
@@ -50,7 +57,12 @@ PROJECTS = {
         ("release/desk-notes-server", "serge/desk-notes"),
     ),
     "serge-app": ("counter", ["--template", "serge-app"], ["serge/counter/serge-bundle.json"], None),
-    "orbic-service": ("notes-api", ["--template", "orbic-service"], ["release/notes-api"], None),
+    "orbic-service": (
+        "notes-api",
+        ["--template", "orbic-service"],
+        ["release/notes-api"],
+        ("release/notes-api", None),
+    ),
     # Its packages are always `web` and `api`.
     "monorepo": (
         "stack",
@@ -58,6 +70,8 @@ PROJECTS = {
         ["serge/web/serge-bundle.json", "release/api"],
         ("release/api", "serge/web"),
     ),
+    # Made by `hyve add api`, not `hyve init` (see the top).
+    "added-api": None,
 }
 
 # Seconds the server may take to say where it listens, and to stop.
@@ -100,9 +114,10 @@ def fetch(url, body=None):
         return e.code, e.headers.get("Content-Type", ""), e.read()
 
 
-def serve(exe, page, cwd, env_extra):
+def serve(exe, page, cwd, env_extra, health=False):
     """Starts `exe` in `cwd`, checks what it answers against the bundle in
-    `page`, and stops it with SIGTERM. Returns a problem or None."""
+    `page` (when it serves one) and on /v1/notes (or /v1/health), and stops
+    it with SIGTERM. Returns a problem or None."""
     env = {
         k: v
         for k, v in os.environ.items()
@@ -146,29 +161,34 @@ def serve(exe, page, cwd, env_extra):
         if addr is None:
             return f"{exe} did not say where it listens in {STARTS} s: {said()}"
         base = f"http://{addr}"
-        with open(os.path.join(page, "serge-bundle.json")) as f:
-            manifest = json.load(f)
-
-        status, kind, body = fetch(base + "/")
-        build = f'<meta name="serge-build" content="{manifest["buildId"]}">'
-        if status != 200 or not kind.startswith("text/html") or build not in body.decode():
-            return f"GET / answered {status} {kind}: {body[:300]!r}"
-        for asset in manifest["assets"]:
-            status, kind, body = fetch(base + asset["url"])
-            with open(os.path.join(page, asset["file"]), "rb") as f:
-                expected = f.read()
-            if status != 200 or kind != asset["mediaType"] or body != expected:
-                return f"GET {asset['url']} answered {status} {kind}, {len(body)} bytes"
-        # The table exists only if the compiled-in migrations ran.
-        status, _, body = fetch(base + "/v1/notes")
-        if status != 200 or json.loads(body) != {"data": []}:
-            return f"GET /v1/notes answered {status}: {body[:300]!r}"
-        status, _, body = fetch(base + "/v1/notes", {"body": "deployed"})
-        if status not in (200, 201):
-            return f"POST /v1/notes answered {status}: {body[:300]!r}"
-        status, _, body = fetch(base + "/v1/notes")
-        if status != 200 or [n["body"] for n in json.loads(body)["data"]] != ["deployed"]:
-            return f"GET /v1/notes after the POST answered {status}: {body[:300]!r}"
+        if page:
+            with open(os.path.join(page, "serge-bundle.json")) as f:
+                manifest = json.load(f)
+            status, kind, body = fetch(base + "/")
+            build = f'<meta name="serge-build" content="{manifest["buildId"]}">'
+            if status != 200 or not kind.startswith("text/html") or build not in body.decode():
+                return f"GET / answered {status} {kind}: {body[:300]!r}"
+            for asset in manifest["assets"]:
+                status, kind, body = fetch(base + asset["url"])
+                with open(os.path.join(page, asset["file"]), "rb") as f:
+                    expected = f.read()
+                if status != 200 or kind != asset["mediaType"] or body != expected:
+                    return f"GET {asset['url']} answered {status} {kind}, {len(body)} bytes"
+        if health:
+            status, _, body = fetch(base + "/v1/health")
+            if status != 200 or json.loads(body) != {"data": {"ok": True}}:
+                return f"GET /v1/health answered {status}: {body[:300]!r}"
+        else:
+            # The table exists only if the compiled-in migrations ran.
+            status, _, body = fetch(base + "/v1/notes")
+            if status != 200 or json.loads(body) != {"data": []}:
+                return f"GET /v1/notes answered {status}: {body[:300]!r}"
+            status, _, body = fetch(base + "/v1/notes", {"body": "deployed"})
+            if status not in (200, 201):
+                return f"POST /v1/notes answered {status}: {body[:300]!r}"
+            status, _, body = fetch(base + "/v1/notes")
+            if status != 200 or [n["body"] for n in json.loads(body)["data"]] != ["deployed"]:
+                return f"GET /v1/notes after the POST answered {status}: {body[:300]!r}"
 
         if os.name == "nt":
             # Windows has no SIGTERM; the server stops on Ctrl-C there.
@@ -190,16 +210,17 @@ def serve(exe, page, cwd, env_extra):
 def deploy(target, folder, server, page):
     """The built server, run as built and copied away (see the top)."""
     exe = os.path.join(target, server + EXE)
-    page = os.path.join(target, page)
+    page = page and os.path.join(target, page)
     built = os.path.join(folder, "run-as-built")
     os.mkdir(built)
     problem = serve(exe, page, built, {})
     if problem:
         return f"as built: {problem}"
     elsewhere = os.path.join(folder, "deployed")
-    os.makedirs(os.path.join(elsewhere, "bin"))
-    copy = os.path.join(elsewhere, "bin", os.path.basename(exe))
-    shutil.copy2(exe, copy)
+    copy = copy_away(exe, elsewhere)
+    if not page:
+        problem = serve(copy, None, elsewhere, {})
+        return problem and f"copied: {problem}"
     shutil.copytree(page, os.path.join(elsewhere, "page"))
     problem = serve(copy, os.path.join(elsewhere, "page"), elsewhere, {"APP_SITE_DIR": "page"})
     if problem:
@@ -207,7 +228,67 @@ def deploy(target, folder, server, page):
     return None
 
 
+def copy_away(exe, elsewhere):
+    """A copy of `exe` in `elsewhere`/bin."""
+    os.makedirs(os.path.join(elsewhere, "bin"))
+    copy = os.path.join(elsewhere, "bin", os.path.basename(exe))
+    shutil.copy2(exe, copy)
+    return copy
+
+
+def tables(folder):
+    """The tables of the SQLite file `serve` gave the server in `folder`."""
+    import sqlite3
+
+    db = sqlite3.connect(os.path.join(folder, "app.sqlite"))
+    try:
+        return {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    finally:
+        db.close()
+
+
+def build_added_api():
+    """`added-api` (see the top)."""
+    folder = tempfile.mkdtemp(prefix="hyve-build-added-api-")
+    ws = os.path.join(folder, "ws")
+    os.mkdir(ws)
+    with open(os.path.join(ws, "Cargo.toml"), "w") as f:
+        f.write('[workspace]\nresolver = "3"\nmembers = []\n')
+    code, _ = run([HYVE, "add", "api", "pings", "--port", "13105"], ws)
+    if code != 0:
+        return f"`hyve add api pings` exited {code} in {ws}"
+    if not os.path.isfile(os.path.join(ws, "migrations", ".gitkeep")):
+        return f"`hyve add api pings` made no migrations/.gitkeep in {ws}"
+    code, took = run([HYVE, "build"], ws)
+    print(f"added-api: `hyve build` exited {code} after {took:.1f} s", flush=True)
+    if code != 0:
+        return f"`hyve build` exited {code} in {ws}"
+    exe = os.path.join(target_dir(ws), "release", "pings" + EXE)
+    built = os.path.join(folder, "run-as-built")
+    os.mkdir(built)
+    problem = serve(exe, None, built, {}, health=True)
+    if problem:
+        return f"added-api: the server with no migrations, as built: {problem} (in {folder})"
+    with open(os.path.join(ws, "migrations", "0001_pings.sql"), "w") as f:
+        f.write("CREATE TABLE pings (id INTEGER PRIMARY KEY);\n")
+    code, took = run([HYVE, "build"], ws)
+    print(f"added-api: `hyve build` with a migration exited {code} after {took:.1f} s", flush=True)
+    if code != 0:
+        return f"`hyve build` with a migration exited {code} in {ws}"
+    elsewhere = os.path.join(folder, "deployed")
+    problem = serve(copy_away(exe, elsewhere), None, elsewhere, {}, health=True)
+    if problem:
+        return f"added-api: the server with a migration, copied: {problem} (in {folder})"
+    if "pings" not in tables(elsewhere):
+        return f"added-api: the copied server did not create its table: {tables(elsewhere)} (in {folder})"
+    print("added-api: the built server answered /v1/health, applied its migration, and stopped on SIGTERM", flush=True)
+    shutil.rmtree(folder, ignore_errors=True)
+    return None
+
+
 def build(key):
+    if key == "added-api":
+        return build_added_api()
     name, options, ships, serves = PROJECTS[key]
     folder = tempfile.mkdtemp(prefix=f"hyve-build-{key}-")
     project = os.path.join(folder, name)
@@ -235,7 +316,8 @@ def build(key):
         problem = deploy(target, folder, *serves)
         if problem:
             return f"{key}: the server {problem} (in {folder})"
-        print(f"{key}: the built server served the page and /v1, and stopped on SIGTERM", flush=True)
+        what = "the page and /v1" if serves[1] else "/v1"
+        print(f"{key}: the built server served {what}, and stopped on SIGTERM", flush=True)
     # Kept when something is wrong, to look at.
     shutil.rmtree(folder, ignore_errors=True)
     return None
