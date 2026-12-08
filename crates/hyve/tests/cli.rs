@@ -300,6 +300,7 @@ fn init_writes_a_template_and_never_overwrites() {
         "hyve.toml",
         ".gitignore",
         "migrations/0001_notes.sql",
+        "build.rs",
         "src/notes.rs",
         "src/bin/server.rs",
     ] {
@@ -423,7 +424,7 @@ fn init_monorepo_writes_explicit_members() {
         said.contains("Created mono · monorepo: web, api, shared"),
         "{said}"
     );
-    assert!(said.contains("13 files in ./mono"), "{said}");
+    assert!(said.contains("14 files in ./mono"), "{said}");
     let typed: Vec<&str> = said.lines().map(str::trim).collect();
     assert!(typed.contains(&"cd mono"), "{said}");
     assert!(
@@ -441,6 +442,7 @@ fn init_monorepo_writes_explicit_members() {
         "apps/web/src/lib.rs",
         "apps/web/src/notes.rs",
         "apps/api/Cargo.toml",
+        "apps/api/build.rs",
         "apps/api/src/main.rs",
         "apps/api/tests/notes.rs",
         "crates/shared/Cargo.toml",
