@@ -902,6 +902,14 @@ fn add_steps(args: &[String], intro: bool, rail: &mut bool) -> Result<(), Fail> 
     let settings = (kind == Kind::Api
         && !m.root().ancestors().any(|d| d.join("hyve.toml").is_file()))
     .then(|| m.root().join("hyve.toml"));
+    // A server compiles in the `.sql` files of the `migrations/` beside the
+    // root's hyve.toml (its build.rs). Cargo runs a build script again on
+    // every build while the folder it watches is missing, rebuilding the
+    // server each time, so the folder is made, with a `.gitkeep` for git.
+    let migrations = (kind == Kind::Api
+        && (settings.is_some() || m.root().join("hyve.toml").is_file())
+        && !m.root().join("migrations").exists())
+    .then(|| m.root().join("migrations"));
 
     // Nothing may have changed while the questions were open: the root,
     // and the folder's name.
@@ -942,10 +950,29 @@ fn add_steps(args: &[String], intro: bool, rail: &mut bool) -> Result<(), Fail> 
         },
         None => false,
     };
-    let undo_files = || {
-        undo_folder();
+    let undo_settings = || {
         if let (true, Some(path)) = (wrote_settings, &settings) {
             let _ = std::fs::remove_file(path);
+        }
+    };
+    let made_migrations = match migrations.as_deref().map(make_migrations) {
+        Some(Ok(made)) => made,
+        Some(Err(e)) => {
+            undo_folder();
+            undo_settings();
+            return Err(Fail::Failed(
+                format!("could not make migrations/: {e}"),
+                Some("nothing was added".into()),
+            ));
+        }
+        None => false,
+    };
+    let undo_files = || {
+        undo_folder();
+        undo_settings();
+        if let (true, Some(dir)) = (made_migrations, &migrations) {
+            let _ = std::fs::remove_file(dir.join(".gitkeep"));
+            let _ = std::fs::remove_dir(dir);
         }
     };
     let rejected = |why: String, help: String| {
@@ -1025,6 +1052,7 @@ fn add_steps(args: &[String], intro: bool, rail: &mut bool) -> Result<(), Fail> 
         calls,
         pattern,
         settings: wrote_settings,
+        migrations: made_migrations,
         took: started.elapsed(),
     };
     if interactive {
@@ -1041,6 +1069,21 @@ fn orbic_settings(project: &str) -> String {
     format!(
         "# {project}: what hyve's tools read. `hyve add` wrote this for the API servers.\n\n[orbic]\n# The database engine `sql!` queries are checked against.\ndialect = \"sqlite\"\n# Where the API servers keep their data under `cargo run`. `hyve dev` gives the\n# workspace one local database instead (HYPERISH_ORBIC_DATABASE_URL wins).\ndatabase_url = \"sqlite:{project}.sqlite?mode=rwc\"\n"
     )
+}
+
+/// Makes the root's `migrations/` with an empty `.gitkeep`, so git keeps
+/// the folder. False when it was made since it was looked for: it is
+/// someone else's.
+fn make_migrations(dir: &Path) -> std::io::Result<bool> {
+    match std::fs::create_dir(dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(false),
+        Err(e) => return Err(e),
+    }
+    write_new(&dir.join(".gitkeep"), "").inspect_err(|_| {
+        let _ = std::fs::remove_dir(dir);
+    })?;
+    Ok(true)
 }
 
 /// Writes a file that must not be there yet.
@@ -1110,6 +1153,8 @@ struct Added {
     pattern: Option<String>,
     /// Whether the root `hyve.toml` was written for the server.
     settings: bool,
+    /// Whether the root's `migrations/` was made for the server.
+    migrations: bool,
     took: Duration,
 }
 
@@ -1157,6 +1202,12 @@ impl Added {
             rows.push(
                 Row::new("hyve.toml", "+ [orbic] dialect = \"sqlite\"", Look::Added)
                     .note("the workspace's database, for its servers"),
+            );
+        }
+        if self.migrations {
+            rows.push(
+                Row::new("migrations", "+ migrations/", Look::Added)
+                    .note("its .sql files are compiled into the servers"),
             );
         }
         let mut runs = true;
@@ -1248,6 +1299,9 @@ impl Added {
         }
         if self.settings {
             detail.push_str("; hyve.toml written with [orbic] dialect = \"sqlite\"");
+        }
+        if self.migrations {
+            detail.push_str("; migrations/ made for the database's .sql files");
         }
         println!("  {}", dim(detail));
         println!();

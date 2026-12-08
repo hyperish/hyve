@@ -35,6 +35,52 @@ with `hyve new <name> --platforms <all you want>` and copy over what differs:
 the platform sections of `Cargo.toml` and `src/lib.rs`, `src/main.rs`,
 and `ios/`.
 
+## Deploying
+
+`hyve build` leaves the server at `target/release/{{name}}-server`. It
+carries the migrations (`build.rs` compiles `migrations/` into it) and
+applies them when it starts.
+{{#web}}
+It also serves the page, which `hyve build` leaves in
+`target/serge/{{name}}/`, at `/` next to `/v1`: the server is the whole
+app. Started where it was built, it finds the page itself:
+{{/web}}
+
+```sh
+hyve build
+HYPERISH_ORBIC_DATABASE_URL="sqlite:/srv/{{name}}/{{name}}.sqlite?mode=rwc" \
+  APP_ADDR=127.0.0.1:8000 target/release/{{name}}-server
+```
+
+{{#web}}
+To run it elsewhere, copy the server and the page folder, and set
+`APP_SITE_DIR`.
+{{/web}}
+{{^web}}
+To run it elsewhere, copy the server.
+{{/web}}
+It reads:
+
+| Variable | Default | What |
+|---|---|---|
+| `APP_ADDR` | `127.0.0.1:3000` | the address it listens on |
+| `HYPERISH_ORBIC_DATABASE_URL` | `[orbic] database_url` | the database, `sqlite:<file>?mode=rwc` or `postgres://…` |
+{{#web}}
+| `APP_SITE_DIR` | `target/serge/{{name}}` | the page folder (`serge/{{name}}` beside the server's folder); empty serves `/v1` only |
+{{/web}}
+| `APP_TRUSTED_PROXY` | none | the address ranges of a TLS proxy on another machine (`10.0.0.0/8,fd00::/8`) |
+
+Without `HYPERISH_ORBIC_DATABASE_URL` the server needs a `hyve.toml` in its
+working folder or above it. Put a TLS proxy (Caddy, nginx, a load balancer)
+in front of it: the server answers plain HTTP only on loopback. With the
+proxy on the same machine, keep `APP_ADDR` on `127.0.0.1` (Caddy:
+`reverse_proxy 127.0.0.1:8000`) and set `APP_TRUSTED_PROXY=127.0.0.1` so it
+sees each client's address. With the proxy on another machine (the server
+on `0.0.0.0` in a container), set `APP_TRUSTED_PROXY` to the proxy's
+addresses; the server then answers only what the proxy forwards with
+`X-Forwarded-Proto: https`. SIGTERM or Ctrl-C stops it: it finishes running
+requests (30 s at most) and exits.
+
 ## Tools
 
 The first `hyve dev` installs the tools it lacks, once. `serge-cli` and

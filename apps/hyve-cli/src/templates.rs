@@ -49,14 +49,14 @@ macro_rules! files {
 type Files = &'static [(&'static str, &'static str)];
 
 const FULLSTACK: Files = files!("fullstack":
-    "Cargo.toml", "hyve.toml", "README.md", "gitignore", "migrations/0001_notes.sql",
+    "Cargo.toml", "hyve.toml", "README.md", "gitignore", "migrations/0001_notes.sql", "build.rs",
     "src/lib.rs", "src/notes.rs", "src/main.rs", "src/bin/server.rs", "tests/notes.rs",
 );
 const SERGE_APP: Files = files!("serge-app":
     "Cargo.toml", "README.md", "gitignore", "src/lib.rs", "src/main.rs",
 );
 const ORBIC_SERVICE: Files = files!("orbic-service":
-    "Cargo.toml", "hyve.toml", "README.md", "gitignore", "migrations/0001_notes.sql",
+    "Cargo.toml", "hyve.toml", "README.md", "gitignore", "migrations/0001_notes.sql", "build.rs",
     "src/lib.rs", "src/main.rs",
 );
 /// The monorepo's root: the workspace, its one `hyve.toml` and its one
@@ -68,7 +68,7 @@ const MONOREPO_WEB: Files = files!("monorepo":
     "apps/web/Cargo.toml", "apps/web/src/lib.rs", "apps/web/src/notes.rs", "apps/web/src/main.rs",
 );
 const MONOREPO_API: Files = files!("monorepo":
-    "apps/api/Cargo.toml", "apps/api/src/main.rs", "apps/api/tests/notes.rs",
+    "apps/api/Cargo.toml", "apps/api/build.rs", "apps/api/src/main.rs", "apps/api/tests/notes.rs",
 );
 const MONOREPO_SHARED: Files = files!("monorepo":
     "crates/shared/Cargo.toml", "crates/shared/src/lib.rs",
@@ -91,7 +91,7 @@ const MEMBER_UI: Files = &[
 /// `hyve add api`: one `GET /v1/health` route and its test, all in the server
 /// binary (a library would be empty without `server`, and Cargo warns about
 /// its unused dependencies then).
-const MEMBER_API: Files = files!("member-api": "Cargo.toml", "src/main.rs");
+const MEMBER_API: Files = files!("member-api": "Cargo.toml", "build.rs", "src/main.rs");
 /// `hyve add lib`: one function and its doctest.
 const MEMBER_LIB: Files = files!("member-lib": "Cargo.toml", "src/lib.rs");
 /// The Xcode project of an app that runs on iOS, inside the app's folder.
@@ -1199,7 +1199,7 @@ mod tests {
         assert!(!web.contains("export ="), "{web}");
         assert_eq!(
             files.len(),
-            13,
+            14,
             "{:?}",
             files.iter().map(|(p, _)| p).collect::<Vec<_>>()
         );
@@ -1223,10 +1223,126 @@ mod tests {
             let moved = main.find("std::env::set_current_dir(root)").unwrap();
             let connected = main.find("Db::from_config()").unwrap();
             assert!(moved < connected, "{main}");
-            assert!(main.contains("Path::new(\"migrations\")"), "{main}");
         }
+        // Both have the root's `migrations/` compiled in (the next test).
         let ignored = file(&files, ".gitignore").unwrap();
         assert!(ignored.lines().any(|l| l == "*.sqlite"), "{ignored}");
+    }
+
+    /// The server `hyve build` leaves needs no file of the project
+    /// (`docs/01-dx-and-dsl.md` §2, 배포): `build.rs` compiles the
+    /// `migrations/` beside `hyve.toml` into it, where reading the folder at
+    /// start would find the working folder's, or none and no error. It stops
+    /// on SIGTERM, as process managers stop it, and takes a TLS proxy on
+    /// another machine from `APP_TRUSTED_PROXY`. So do the `orbic-service`
+    /// server and one `hyve add api` adds.
+    #[test]
+    fn the_built_server_carries_its_migrations_and_stops_on_sigterm() {
+        let service = render("orbic-service", "my-app", Platforms::default());
+        let member = render_member(
+            MemberKind::Api,
+            "billing",
+            &member_options(WorkspaceHas::MONOREPO, Platforms::DEFAULT),
+        );
+        for platforms in every_choice() {
+            let fullstack = render("fullstack", "my-app", platforms);
+            let monorepo = render("monorepo", "my-app", platforms);
+            for (files, server, script) in [
+                (&fullstack, "src/bin/server.rs", "build.rs"),
+                (&monorepo, "apps/api/src/main.rs", "apps/api/build.rs"),
+                (&service, "src/main.rs", "build.rs"),
+                (&member, "src/main.rs", "build.rs"),
+            ] {
+                let main = file(files, server).unwrap();
+                let why = format!("{server} for {platforms:?}:\n{main}");
+                for needed in [
+                    "include!(concat!(env!(\"OUT_DIR\"), \"/migrations.rs\"))",
+                    "db.migrate(&Migrations::new(migrations))",
+                    "SignalKind::terminate()",
+                    "orbic::serve(app, listener, stopped())",
+                    "\"APP_TRUSTED_PROXY\"",
+                ] {
+                    assert!(main.contains(needed), "{needed}: {why}");
+                }
+                assert!(!main.contains("from_dir"), "{why}");
+                let script = file(files, script).unwrap();
+                for needed in [
+                    "join(\"migrations\")",
+                    "cargo::rerun-if-changed=",
+                    "names.sort();",
+                    "join(\"migrations.rs\")",
+                ] {
+                    assert!(script.contains(needed), "{needed}: {script}");
+                }
+            }
+            // The monorepo's migrations are at the root, beside hyve.toml,
+            // and so are those of the workspace a server is added to.
+            for script in [
+                file(&monorepo, "apps/api/build.rs").unwrap(),
+                file(&member, "build.rs").unwrap(),
+            ] {
+                assert!(script.contains("join(\"hyve.toml\")"), "{script}");
+            }
+        }
+    }
+
+    /// The built server serves the page `hyve build` writes next to `/v1`
+    /// when the UI runs on the web, through orbic's `serge` feature; a
+    /// project without a page compiles none of it. The README says how to
+    /// deploy either.
+    #[test]
+    fn the_built_server_serves_the_page_when_there_is_one() {
+        for platforms in every_choice() {
+            let fullstack = render("fullstack", "my-app", platforms);
+            let monorepo = render("monorepo", "my-app", platforms);
+            for (files, manifest, server, readme) in [
+                (&fullstack, "Cargo.toml", "src/bin/server.rs", "README.md"),
+                (
+                    &monorepo,
+                    "apps/api/Cargo.toml",
+                    "apps/api/src/main.rs",
+                    "README.md",
+                ),
+            ] {
+                let manifest = file(files, manifest).unwrap();
+                let main = file(files, server).unwrap();
+                let why = format!("{server} for {platforms:?}:\n{main}");
+                let feature = manifest
+                    .lines()
+                    .find(|l| l.starts_with("server = "))
+                    .unwrap();
+                assert_eq!(
+                    feature.contains("\"orbic/serge\""),
+                    platforms.web,
+                    "{feature}"
+                );
+                for web_only in [
+                    "SergeHost::open(",
+                    "Policies::new().public(\"/\")",
+                    "\"APP_SITE_DIR\"",
+                    "join(\"serge-bundle.json\")",
+                ] {
+                    assert_eq!(main.contains(web_only), platforms.web, "{web_only}: {why}");
+                }
+                let readme = file(files, readme).unwrap();
+                assert!(readme.contains("\n## Deploying\n"), "{readme}");
+                assert_eq!(readme.contains("APP_SITE_DIR"), platforms.web, "{readme}");
+                for variable in [
+                    "APP_ADDR",
+                    "HYPERISH_ORBIC_DATABASE_URL",
+                    "APP_TRUSTED_PROXY",
+                ] {
+                    assert!(readme.contains(variable), "{variable}: {readme}");
+                }
+            }
+            // The fullstack page is the package's own; the monorepo's is
+            // apps/web's.
+            let main = file(&monorepo, "apps/api/src/main.rs").unwrap();
+            assert_eq!(main.contains("const PAGE: &str = \"web\";"), platforms.web);
+            // It moves to the workspace's root, so a relative APP_SITE_DIR
+            // is made absolute first.
+            assert_eq!(main.contains("std::path::absolute(dir)"), platforms.web);
+        }
     }
 
     #[test]
