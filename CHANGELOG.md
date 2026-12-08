@@ -125,4 +125,4 @@ This entry covers the Phase 1 prereleases 0.1.0-alpha.0 and 0.1.0-alpha.1, both 
 [0.1.1]: https://github.com/hyperish/hyve/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/hyperish/hyve/compare/v0.1.0-alpha.1...v0.1.0
 [0.1.0-alpha.1]: https://github.com/hyperish/hyve/compare/v0.0.1-alpha.0...v0.1.0-alpha.1
-[0.0.1-alpha.0]: https://github.com/hyperish/hyve/releases/tag/v0.0.1-alpha.0
+[0.0.1-alpha.0]: https://github.com/hyperish/hyve/tree/v0.0.1-alpha.0
