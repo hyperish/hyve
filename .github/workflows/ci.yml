@@ -379,8 +379,11 @@ jobs:
           fi
       # docs/01-dx-and-dsl.md §2, 풀스택 앱의 프로덕션 빌드: `hyve build`
       # leaves the page bundle and the server (and the desktop app when it
-      # was chosen). The projects share one target directory.
-      - name: hyve build on each kind of project hyve init makes
+      # was chosen). The projects share one target directory. §2, 배포: each
+      # server that serves a page is started from an empty folder on a free
+      # loopback port, must answer the page, its assets and /v1/notes, and
+      # must exit 0 on SIGTERM.
+      - name: hyve build on each kind of project hyve init makes, then run its server
         shell: bash
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/production-target
