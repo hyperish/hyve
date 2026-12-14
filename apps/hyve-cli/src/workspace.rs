@@ -669,10 +669,13 @@ impl Workspace {
                 .output()
                 .map_err(|e| Fail::Failed(format!("could not run cargo: {e}"), None))?;
             if !out.status.success() {
-                return Err(Fail::Failed(
-                    "`cargo metadata` could not resolve the workspace".into(),
-                    None,
-                ));
+                let mut message = "`cargo metadata` could not resolve the workspace".to_owned();
+                let said = cargo_says(&String::from_utf8_lossy(&out.stderr));
+                if !said.is_empty() {
+                    message.push('\n');
+                    message.push_str(&said);
+                }
+                return Err(Fail::Failed(message, None));
             }
         }
         let text = std::fs::read_to_string(&lock)
@@ -1026,6 +1029,27 @@ pub(crate) fn cargo_error(stderr: &str) -> String {
     }
 }
 
+/// All Cargo said from its first error on, for a failure whose reason can
+/// be on any line under it: a resolver error gives it there, with no
+/// `Caused by:` (`version 1.0.229 is yanked`), where [`cargo_error`] keeps
+/// only the error's own line. Cargo's progress before the error
+/// (`Updating crates.io index`) is left out, and so is the first
+/// `error: `, which the message that carries this says.
+pub(crate) fn cargo_says(stderr: &str) -> String {
+    // `CARGO_TERM_COLOR=always` (as CI sets it) colours `error`.
+    let plain = console::strip_ansi_codes(stderr);
+    let lines: Vec<&str> = plain.lines().collect();
+    let start = lines
+        .iter()
+        .position(|l| l.starts_with("error:") || l.starts_with("error["))
+        .unwrap_or(0);
+    let said = lines[start..].join("\n");
+    let said = said.trim();
+    said.strip_prefix("error:")
+        .map_or(said, str::trim_start)
+        .to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1111,5 +1135,48 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A resolver error says why under its line, with no `Caused by:`:
+    /// what Cargo 1.100 says of serde 1.0.229, yanked while serge pinned it.
+    #[test]
+    fn cargo_says_the_lines_under_the_error() {
+        assert_eq!(
+            cargo_says(
+                "    Updating crates.io index\n\u{1b}[1m\u{1b}[91merror\u{1b}[0m\u{1b}[1m:\u{1b}[0m failed to select a version for the requirement `serde = \"=1.0.229\"`\n  version 1.0.229 is yanked\nlocation searched: crates.io index\nrequired by package `serge v0.1.4`\n"
+            ),
+            "failed to select a version for the requirement `serde = \"=1.0.229\"`\n  version 1.0.229 is yanked\nlocation searched: crates.io index\nrequired by package `serge v0.1.4`"
+        );
+        // No error line: all of it.
+        assert_eq!(cargo_says("  something else\n"), "something else");
+        assert_eq!(cargo_says(""), "");
+    }
+
+    /// When there is no Cargo.lock and Cargo cannot write one, the error
+    /// says what Cargo said, not only that it failed.
+    #[test]
+    fn a_workspace_cargo_cannot_resolve_says_why() {
+        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let write = |path: &str, text: &str| {
+            std::fs::write(dir.path().join(path), text).unwrap_or_else(|e| panic!("{e}"))
+        };
+        std::fs::create_dir(dir.path().join("src")).unwrap_or_else(|e| panic!("{e}"));
+        write(
+            "Cargo.toml",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
+             [dependencies]\nno-such-dep = { path = \"no-such-dep\" }\n\n[workspace]\n",
+        );
+        write("src/lib.rs", "");
+        let ws = Workspace::bare(dir.path(), &dir.path().join("target"));
+        let Err(Fail::Failed(message, _)) = ws.locked_versions() else {
+            panic!("a missing path dependency resolved");
+        };
+        assert!(
+            message.starts_with("`cargo metadata` could not resolve the workspace\n"),
+            "{message}"
+        );
+        // Cargo's wording changes between versions; the dependency's name
+        // is only in what Cargo said.
+        assert!(message.contains("`no-such-dep`"), "{message}");
     }
 }
