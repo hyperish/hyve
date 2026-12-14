@@ -2593,6 +2593,46 @@ fn codegen_and_build_call_the_framework_stages() {
     assert!(o.status.success() && log.is_empty(), "{}", stderr(&o));
 }
 
+/// A static site a build stage made (`HYVE_STAGE_REPORT`, docs/01 정적
+/// 사이트) is shown after everything else, with the line that deploys it;
+/// a stage that reports nothing adds nothing.
+#[cfg(unix)]
+#[test]
+fn build_shows_a_reported_static_site_last() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = framework_workspace("0.1.0", Some("0.2.0"));
+    let bin = d.join("bin");
+    fake_tool(&bin, "orbic", "0.1.0", &["codegen"], 0);
+    let serge = bin.join("hyve-serge");
+    std::fs::write(
+        &serge,
+        "#!/bin/sh\nif [ \"$1\" = stages ]; then printf '%s\\n' 0.2.0 build; exit 0; fi\necho \"serge $*\" >> \"$HYVE_FAKE_LOG\"\nprintf 'site\\tapp\\t%s/target/serge-site/app\\n' \"$(pwd -P)\" >> \"$HYVE_STAGE_REPORT\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&serge, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (o, log) = hyve_with_tools(&d, &bin, &["build", "--debug"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(log, "orbic codegen\nserge build --debug\n");
+    let err = stderr(&o);
+    let last: Vec<&str> = err.lines().rev().take(2).collect();
+    assert_eq!(
+        last[0], "  deploy: wrangler pages deploy target/serge-site/app",
+        "{err}"
+    );
+    assert!(
+        last[1].ends_with("app static site target/serge-site/app"),
+        "{err}"
+    );
+
+    fake_tool(&bin, "serge", "0.2.0", &["build"], 0);
+    let (o, _) = hyve_with_tools(&d, &bin, &["build", "--debug"]);
+    assert!(
+        o.status.success() && !stderr(&o).contains("deploy:"),
+        "{}",
+        stderr(&o)
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn stage_failures_and_version_mismatches_fail() {
