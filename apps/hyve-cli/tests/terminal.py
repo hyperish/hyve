@@ -249,7 +249,7 @@ try:
     mono = os.path.join(work, "mono")
     assert files(mono) == sorted([
         ".gitignore", "Cargo.toml", "README.md", "hyve.toml", "migrations/0001_notes.sql",
-        "apps/api/Cargo.toml", "apps/api/src/main.rs", "apps/api/tests/notes.rs",
+        "apps/api/Cargo.toml", "apps/api/build.rs", "apps/api/src/main.rs", "apps/api/tests/notes.rs",
         "apps/web/Cargo.toml", "apps/web/src/lib.rs", "apps/web/src/notes.rs",
         "crates/shared/Cargo.toml", "crates/shared/src/lib.rs",
     ]), files(mono)

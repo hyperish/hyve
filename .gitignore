@@ -7,3 +7,4 @@
 /apps/hyve-bench/target
 
 /apps/hyve-json-bench/target
+__pycache__/

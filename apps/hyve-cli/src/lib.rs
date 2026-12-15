@@ -26,6 +26,7 @@ mod manifest;
 mod page_size;
 mod prebuilt;
 mod screen;
+mod stage_report;
 mod templates;
 mod term;
 mod theme;
@@ -334,7 +335,7 @@ fn build(args: &[String]) -> Result<(), Fail> {
     let options = if o.debug { vec!["--debug"] } else { Vec::new() };
     // A release page is built small; the server and the apps are not
     // touched (`page_size`).
-    let env: Vec<(&str, String)> = if o.debug {
+    let mut env: Vec<(&str, String)> = if o.debug {
         Vec::new()
     } else {
         page_size::flags(ws.root(), &|name| std::env::var(name).ok())
@@ -342,6 +343,11 @@ fn build(args: &[String]) -> Result<(), Fail> {
             .into_iter()
             .collect()
     };
+    // What the stages made that comes next for the user (a static site to
+    // deploy) is shown last, after Cargo's output (`stage_report`).
+    let report = tempfile::NamedTempFile::new()
+        .map_err(|e| Fail::Failed(format!("could not make a temporary file: {e}"), None))?;
+    env.push((stage_report::VAR, report.path().display().to_string()));
     if let Some(roots) = &roots {
         for name in roots
             .lines()
@@ -378,6 +384,11 @@ fn build(args: &[String]) -> Result<(), Fail> {
             packager.arg("--packages").arg(o.packages.join(","));
         }
         run_cargo(packager)?;
+    }
+    let reported = std::fs::read_to_string(report.path()).unwrap_or_default();
+    let here = std::env::current_dir().ok();
+    for line in stage_report::lines(&reported, here.as_deref()) {
+        eprintln!("{line}");
     }
     Ok(())
 }

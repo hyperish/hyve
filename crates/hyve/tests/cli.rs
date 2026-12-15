@@ -300,6 +300,7 @@ fn init_writes_a_template_and_never_overwrites() {
         "hyve.toml",
         ".gitignore",
         "migrations/0001_notes.sql",
+        "build.rs",
         "src/notes.rs",
         "src/bin/server.rs",
     ] {
@@ -423,7 +424,7 @@ fn init_monorepo_writes_explicit_members() {
         said.contains("Created mono · monorepo: web, api, shared"),
         "{said}"
     );
-    assert!(said.contains("13 files in ./mono"), "{said}");
+    assert!(said.contains("14 files in ./mono"), "{said}");
     let typed: Vec<&str> = said.lines().map(str::trim).collect();
     assert!(typed.contains(&"cd mono"), "{said}");
     assert!(
@@ -441,6 +442,7 @@ fn init_monorepo_writes_explicit_members() {
         "apps/web/src/lib.rs",
         "apps/web/src/notes.rs",
         "apps/api/Cargo.toml",
+        "apps/api/build.rs",
         "apps/api/src/main.rs",
         "apps/api/tests/notes.rs",
         "crates/shared/Cargo.toml",
@@ -1504,6 +1506,10 @@ fn an_edit_cargo_refuses_is_put_back() {
     assert_eq!(std::fs::read_to_string(d.join("Cargo.toml")).unwrap(), root);
     assert!(!d.join("apps").exists(), "the folder it made is gone too");
     assert!(!d.join("hyve.toml").exists(), "and the settings it made");
+    assert!(
+        !d.join("migrations").exists(),
+        "and the migrations/ it made"
+    );
     #[cfg(unix)]
     {
         // A Cargo that refuses what `hyve remove` wrote: its second
@@ -1941,7 +1947,9 @@ fn a_workspace_cargo_refuses_is_explained() {
 
 /// An API server added to a workspace without a hyve.toml gets one with
 /// its database settings, which orbic's tools need; one that is there is
-/// never written.
+/// never written. Without a `migrations/` beside the root's hyve.toml it
+/// gets an empty one: the server's build.rs watches that folder, and Cargo
+/// would rebuild the server on every build while it is missing.
 #[test]
 fn an_api_server_gets_the_settings_it_needs() {
     let d = workspace(
@@ -1951,20 +1959,46 @@ fn an_api_server_gets_the_settings_it_needs() {
     let o = hyve(&d, &["add", "api", "billing", "--port", "13005"]);
     assert!(o.status.success(), "{}", stderr(&o));
     assert!(
-        stdout(&o).contains("hyve.toml written with [orbic] dialect = \"sqlite\""),
+        stdout(&o).contains("hyve.toml written with [orbic] dialect = \"sqlite\"")
+            && stdout(&o).contains("migrations/ made for the database's .sql files"),
         "{}",
         stdout(&o)
     );
     let settings = std::fs::read_to_string(d.join("hyve.toml")).unwrap();
     assert!(settings.contains("[orbic]\n") && settings.contains("dialect = \"sqlite\""));
+    assert_eq!(
+        std::fs::read_to_string(d.join("migrations/.gitkeep")).unwrap(),
+        ""
+    );
+    assert!(d.join("apps/billing/build.rs").is_file());
     std::fs::write(d.join("hyve.toml"), "# mine\n").unwrap();
+    std::fs::write(
+        d.join("migrations/0001_t.sql"),
+        "CREATE TABLE t (id INTEGER);\n",
+    )
+    .unwrap();
     let o = hyve(&d, &["add", "api", "other", "--port", "13006"]);
     assert!(o.status.success(), "{}", stderr(&o));
-    assert!(!stdout(&o).contains("hyve.toml"), "{}", stdout(&o));
+    assert!(
+        !stdout(&o).contains("hyve.toml") && !stdout(&o).contains("migrations"),
+        "{}",
+        stdout(&o)
+    );
     assert_eq!(
         std::fs::read_to_string(d.join("hyve.toml")).unwrap(),
         "# mine\n"
     );
+    assert!(d.join("migrations/0001_t.sql").is_file());
+    // The root's hyve.toml is there and its migrations/ is not.
+    std::fs::remove_dir_all(d.join("migrations")).unwrap();
+    let o = hyve(&d, &["add", "api", "third", "--port", "13007"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        !stdout(&o).contains("hyve.toml") && stdout(&o).contains("migrations/ made"),
+        "{}",
+        stdout(&o)
+    );
+    assert!(d.join("migrations/.gitkeep").is_file());
 }
 
 /// What git does not have is named as it is, whatever the letters, and
@@ -2557,6 +2591,46 @@ fn codegen_and_build_call_the_framework_stages() {
     // Tests need no stages.
     let (o, log) = hyve_with_tools(&d, &bin, &["test"]);
     assert!(o.status.success() && log.is_empty(), "{}", stderr(&o));
+}
+
+/// A static site a build stage made (`HYVE_STAGE_REPORT`, docs/01 정적
+/// 사이트) is shown after everything else, with the line that deploys it;
+/// a stage that reports nothing adds nothing.
+#[cfg(unix)]
+#[test]
+fn build_shows_a_reported_static_site_last() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = framework_workspace("0.1.0", Some("0.2.0"));
+    let bin = d.join("bin");
+    fake_tool(&bin, "orbic", "0.1.0", &["codegen"], 0);
+    let serge = bin.join("hyve-serge");
+    std::fs::write(
+        &serge,
+        "#!/bin/sh\nif [ \"$1\" = stages ]; then printf '%s\\n' 0.2.0 build; exit 0; fi\necho \"serge $*\" >> \"$HYVE_FAKE_LOG\"\nprintf 'site\\tapp\\t%s/target/serge-site/app\\n' \"$(pwd -P)\" >> \"$HYVE_STAGE_REPORT\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&serge, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (o, log) = hyve_with_tools(&d, &bin, &["build", "--debug"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(log, "orbic codegen\nserge build --debug\n");
+    let err = stderr(&o);
+    let last: Vec<&str> = err.lines().rev().take(2).collect();
+    assert_eq!(
+        last[0], "  deploy: wrangler pages deploy target/serge-site/app",
+        "{err}"
+    );
+    assert!(
+        last[1].ends_with("app static site target/serge-site/app"),
+        "{err}"
+    );
+
+    fake_tool(&bin, "serge", "0.2.0", &["build"], 0);
+    let (o, _) = hyve_with_tools(&d, &bin, &["build", "--debug"]);
+    assert!(
+        o.status.success() && !stderr(&o).contains("deploy:"),
+        "{}",
+        stderr(&o)
+    );
 }
 
 #[cfg(unix)]

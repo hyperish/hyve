@@ -12,6 +12,38 @@ curl localhost:3000/v1/notes
 Tables are created by the `.sql` files in `migrations/`, applied in name
 order.
 
+## Deploying
+
+`hyve build` leaves the server at `target/release/{{name}}`. It carries the
+migrations (`build.rs` compiles `migrations/` into it) and applies them
+when it starts, so it runs from any folder:
+
+```sh
+hyve build
+HYPERISH_ORBIC_DATABASE_URL="sqlite:/srv/{{name}}/{{name}}.sqlite?mode=rwc" \
+  APP_ADDR=127.0.0.1:8000 target/release/{{name}}
+```
+
+It reads:
+
+| Variable | Default | What |
+|---|---|---|
+| `APP_ADDR` | `127.0.0.1:3000` | the address it listens on |
+| `HYPERISH_ORBIC_DATABASE_URL` | `[orbic] database_url` | the database, `sqlite:<file>?mode=rwc` or `postgres://…` |
+| `APP_TRUSTED_PROXY` | none | the address ranges of a TLS proxy on another machine (`10.0.0.0/8,fd00::/8`) |
+
+Without `HYPERISH_ORBIC_DATABASE_URL` the server needs a `hyve.toml` in its
+working folder or above it. Put a TLS proxy (Caddy, nginx, a load balancer)
+in front of it: the server answers plain HTTP only on loopback. With the
+proxy on the same machine, keep `APP_ADDR` on `127.0.0.1` and set
+`APP_TRUSTED_PROXY=127.0.0.1` so it sees each client's address. With the
+proxy on another machine (the server on `0.0.0.0` in a container), set
+`APP_TRUSTED_PROXY` to the proxy's addresses; the server then answers only
+what the proxy forwards with `X-Forwarded-Proto: https`. SIGTERM or Ctrl-C
+stops it: it finishes running requests (30 s at most) and exits.
+
+## Tools
+
 The first `hyve dev` installs orbic's tool if it is missing: `orbic-cli`
 {{orbic}}, downloaded already built from its GitHub release when there is
 an archive for your machine whose checksum the hyperish release key signed,

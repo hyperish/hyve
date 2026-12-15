@@ -2,20 +2,49 @@
 //! `cargo run -p api --features server` uses `[orbic] database_url` in the
 //! root hyve.toml. It listens on `API_ADDR`, then `APP_ADDR` (default
 //! `127.0.0.1:3000`).
+//!
+{{#web}}
+//! It also serves apps/web's page, which `hyve build` writes, next to `/v1`,
+//! so the built server is the whole app. It applies the migrations
+//! `build.rs` compiled in, and needs no other file. The root README.md,
+//! "Deploying", has the settings.
+{{/web}}
+{{^web}}
+//! It applies the migrations `build.rs` compiled in, and needs no other
+//! file. The root README.md, "Deploying", has the settings.
+{{/web}}
 
-use orbic::{Cache, Db, Migrations};
+{{#web}}
+use std::path::{Path, PathBuf};
+
+use orbic::site::{Policies, SergeHost};
+{{/web}}
+use orbic::{Cache, Db, HttpConfig, Migrations};
+
+/// The workspace's `migrations/`, in name order (`build.rs`).
+const MIGRATIONS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/migrations.rs"));
+{{#web}}
+
+/// The UI app whose page this server serves.
+const PAGE: &str = "web";
+{{/web}}
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // The database and migrations/ are the workspace's, next to hyve.toml at
-    // its root, whatever the folder this runs in: a relative `database_url`
-    // is read from there.
+{{#web}}
+    // Before the move below: a relative APP_SITE_DIR is from this folder.
+    let page = page_dir()?;
+{{/web}}
+    // A relative `database_url` in hyve.toml is read from the workspace's
+    // root, whatever the folder this runs in.
     if let Some(root) = hyve::config::find_root(&std::env::current_dir()?) {
         std::env::set_current_dir(root)?;
     }
     let db = Db::from_config().await?;
-    db.migrate(&Migrations::from_dir(std::path::Path::new("migrations"))?)
-        .await?;
+    let migrations = MIGRATIONS
+        .iter()
+        .map(|&(name, sql)| (name.into(), sql.into()));
+    db.migrate(&Migrations::new(migrations)).await?;
     #[cfg(feature = "cache-redis")]
     let cache = Cache::from_env().await?;
     #[cfg(not(feature = "cache-redis"))]
@@ -26,16 +55,91 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Cache::in_memory()
     };
+    let app = shared::backend(db, cache).provide(http_config());
+{{#web}}
+    let app = match &page {
+        // Every route of the page is public; `Policies::guard` protects one.
+        Some(dir) => {
+            let host = SergeHost::open(dir, Policies::new().public("/"), None)
+                .map_err(|e| format!("the page in {}: {e}", dir.display()))?;
+            app.provide(host)
+        }
+        None => app,
+    };
+{{/web}}
     // `hyve dev` sets API_ADDR; a deploy sets API_ADDR or APP_ADDR.
     let addr = std::env::var("API_ADDR")
         .or_else(|_| std::env::var("APP_ADDR"))
         .unwrap_or_else(|_| "127.0.0.1:3000".into());
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     let addr = listener.local_addr()?;
+{{#web}}
+    match &page {
+        Some(dir) => println!(
+            "{} on http://{addr}/ with the page in {}",
+            env!("CARGO_PKG_NAME"),
+            dir.display()
+        ),
+        None => println!("{} on http://{addr}/v1", env!("CARGO_PKG_NAME")),
+    }
+{{/web}}
+{{^web}}
     println!("{} on http://{addr}/v1", env!("CARGO_PKG_NAME"));
-    orbic::serve(shared::backend(db, cache), listener, async {
-        let _ = tokio::signal::ctrl_c().await;
-    })
-    .await?;
+{{/web}}
+    orbic::serve(app, listener, stopped()).await?;
     Ok(())
+}
+
+/// HTTP settings. The server answers plain HTTP only on loopback; behind a
+/// TLS proxy on another machine, `APP_TRUSTED_PROXY` lists the proxy's
+/// address ranges (`10.0.0.0/8,fd00::/8`), and the server answers what it
+/// forwards with `X-Forwarded-Proto: https`.
+fn http_config() -> HttpConfig {
+    let ranges = std::env::var("APP_TRUSTED_PROXY").unwrap_or_default();
+    ranges
+        .split(',')
+        .map(str::trim)
+        .filter(|range| !range.is_empty())
+        .fold(HttpConfig::default(), HttpConfig::trusted_proxy)
+}
+{{#web}}
+
+/// apps/web's page as `hyve build` wrote it: `APP_SITE_DIR` when it is set
+/// (empty: no page), otherwise `serge/web` beside this executable's folder,
+/// `target/serge/web` for `target/release/api`, when it is there. Without a
+/// page the server answers only `/v1`. Under `hyve dev` the page to work on
+/// is on the dev port; this one is the last build's.
+fn page_dir() -> std::io::Result<Option<PathBuf>> {
+    if let Some(dir) = std::env::var_os("APP_SITE_DIR") {
+        if dir.is_empty() {
+            return Ok(None);
+        }
+        // Absolute now: `main` then moves to the workspace's root.
+        return std::path::absolute(dir).map(Some);
+    }
+    let exe = std::env::current_exe()?;
+    let built = exe
+        .parent()
+        .and_then(Path::parent)
+        .map(|target| target.join("serge").join(PAGE));
+    Ok(built.filter(|dir| dir.join("serge-bundle.json").is_file()))
+}
+{{/web}}
+
+/// Resolves at Ctrl-C or, on Unix, SIGTERM (`kill`, `docker stop`,
+/// systemd): the server takes no new requests, finishes the running ones
+/// (30 s at most), and exits with 0.
+async fn stopped() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        if let Ok(mut term) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = term.recv() => {}
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }

@@ -1,0 +1,31 @@
+//! Compiles the `.sql` files of the workspace's `migrations/` (beside the
+//! root `hyve.toml`) into the server, in name order, so `src/main.rs`
+//! migrates the database wherever it runs. Cargo runs this again when a
+//! file in `migrations/` changes.
+
+use std::path::Path;
+use std::{env, fs};
+
+fn main() {
+    let manifest = env::var_os("CARGO_MANIFEST_DIR").expect("set by cargo");
+    let manifest = Path::new(&manifest);
+    let root = manifest
+        .ancestors()
+        .find(|dir| dir.join("hyve.toml").is_file())
+        .unwrap_or(manifest);
+    let dir = root.join("migrations");
+    println!("cargo::rerun-if-changed={}", dir.display());
+    let mut names: Vec<String> = fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.ends_with(".sql"))
+        .collect();
+    names.sort();
+    let list: String = names
+        .iter()
+        .map(|name| format!("    ({name:?}, include_str!({:?})),\n", dir.join(name)))
+        .collect();
+    let out = Path::new(&env::var_os("OUT_DIR").expect("set by cargo")).join("migrations.rs");
+    fs::write(out, format!("&[\n{list}]\n")).expect("writing migrations.rs");
+}

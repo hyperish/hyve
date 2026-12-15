@@ -12,9 +12,15 @@ default = ["ui"]
 cache-redis = ["server"]
 ## Compiles the `#[server]` function bodies and the orbic backend (the
 ## server binary). Without it (the UI's builds) only call stubs remain.
+{{#web}}
+## `orbic/serge` lets the server serve the page `hyve build` writes.
+server = ["orbic/server", "orbic/serge", "dep:tokio"]
+{{/web}}
+{{^web}}
 server = ["orbic/server", "dep:tokio"]
+{{/web}}
 ## Compiles serge and the screens (the UI's builds). The server binary is
-## built without it, so it does not compile serge.
+## built without it, so it does not compile serge's UI.
 ui = ["dep:serge"]
 
 {{#cdylib}}
@@ -81,7 +87,7 @@ binaries = [{ path = "{{name}}", main = true }]
 cache_features = ["cache-redis", "orbic/cache-redis"]
 bin = "{{name}}-server"
 features = ["server"]
-# Without the default `ui` feature: the server does not compile serge.
+# Without the default `ui` feature: the server does not compile serge's UI.
 default-features = false
 {{#android}}
 

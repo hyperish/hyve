@@ -9,7 +9,13 @@ publish.workspace = true
 ## functions. `hyve dev`, `hyve test` and `hyve build` turn it on; nothing that
 ## builds the UI does, so a plain `cargo build --workspace` keeps server code
 ## out of apps/web.
+{{#web}}
+## `orbic/serge` lets it serve the page `hyve build` writes for apps/web.
+server = ["shared/server", "orbic/server", "orbic/serge", "dep:tokio"]
+{{/web}}
+{{^web}}
 server = ["shared/server", "orbic/server", "dep:tokio"]
+{{/web}}
 cache-redis = ["server", "orbic/cache-redis"]
 
 [[bin]]
