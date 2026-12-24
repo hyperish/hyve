@@ -458,7 +458,7 @@ fn init_monorepo_writes_explicit_members() {
         ),
         "{root}"
     );
-    assert!(root.contains("hyve = { version = \"=0.1.4\""), "{root}");
+    assert!(root.contains("hyve = { version = \"=0.1.5\""), "{root}");
     assert_eq!(root.matches("[profile").count(), 1, "{root}");
     let web = std::fs::read_to_string(mono.join("apps/web/Cargo.toml")).unwrap();
     assert!(web.contains("dev-port = 8080"), "{web}");
