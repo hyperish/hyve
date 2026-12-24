@@ -859,7 +859,6 @@ pub(crate) mod tests {
     #[cfg(unix)]
     pub(crate) mod unix {
         use super::super::*;
-        use std::os::unix::fs::PermissionsExt;
         use std::sync::atomic::{AtomicU32, Ordering};
 
         /// A new empty folder.
@@ -875,9 +874,20 @@ pub(crate) mod tests {
             dir
         }
 
+        /// Writes an executable shell script for a test to run.
+        ///
+        /// Another process writes it. Linux refuses to start a file that is
+        /// open for writing anywhere ("Text file busy"), and a program that
+        /// another test starts at that moment holds a copy of every file
+        /// open here until it has started.
         pub(crate) fn script(path: &Path, body: &str) {
-            std::fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let status = Command::new("/bin/sh")
+                .args(["-c", r#"printf '%s' "$1" > "$0" && chmod 755 "$0""#])
+                .arg(path)
+                .arg(format!("#!/bin/sh\n{body}"))
+                .status()
+                .unwrap();
+            assert!(status.success(), "could not write {}", path.display());
         }
 
         /// An archive like the publisher's, a `curl` that serves it from

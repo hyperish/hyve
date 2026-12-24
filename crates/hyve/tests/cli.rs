@@ -28,6 +28,23 @@ fn temp(files: &[(&str, &str)]) -> PathBuf {
     d
 }
 
+/// Writes `text` to `path` as a program for a test to run.
+///
+/// Another process writes it. Linux refuses to start a file that is open
+/// for writing anywhere ("Text file busy"), and a program that another test
+/// starts at that moment holds a copy of every file open here until it has
+/// started.
+#[cfg(unix)]
+fn executable(path: &Path, text: &str) {
+    let status = Command::new("/bin/sh")
+        .args(["-c", r#"printf '%s' "$1" > "$0" && chmod 755 "$0""#])
+        .arg(path)
+        .arg(text)
+        .status()
+        .unwrap();
+    assert!(status.success(), "could not write {}", path.display());
+}
+
 fn hyve(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_hyve"))
         .args(args)
@@ -1514,14 +1531,11 @@ fn an_edit_cargo_refuses_is_put_back() {
     {
         // A Cargo that refuses what `hyve remove` wrote: its second
         // `metadata` (the check after the edit) fails.
-        use std::os::unix::fs::PermissionsExt;
         let wrapper = d.join("refusing-cargo");
-        std::fs::write(
+        executable(
             &wrapper,
             "#!/bin/sh\nif [ \"$1\" = metadata ]; then\n  n=$(cat \"$COUNT\" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > \"$COUNT\"\n  if [ $n -ge 2 ]; then\n    if [ -n \"$THEIRS\" ]; then echo \"$THEIRS\" >> Cargo.toml; fi\n    echo 'error: refused for the test' >&2; exit 101\n  fi\nfi\nexec \"$REAL_CARGO\" \"$@\"\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let o = Command::new(env!("CARGO_BIN_EXE_hyve"))
             .args(["remove", "b", "--yes", "--force"])
             .current_dir(&d)
@@ -2414,21 +2428,14 @@ fn framework_workspace(orbic: &str, serge: Option<&str>) -> PathBuf {
 #[cfg(unix)]
 #[test]
 fn a_release_build_gives_the_page_its_size_flags() {
-    use std::os::unix::fs::PermissionsExt;
     let d = framework_workspace("0.1.0", Some("0.2.0"));
     let bin = d.join("bin");
     fake_tool(&bin, "orbic", "0.1.0", &["codegen"], 0);
-    std::fs::write(
-        bin.join("hyve-serge"),
+    executable(
+        &bin.join("hyve-serge"),
         "#!/bin/sh\nif [ \"$1\" = stages ]; then printf '%s\\n' 0.2.0 build; exit 0; fi\n\
          echo \"serge $* | $CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS\" >> \"$HYVE_FAKE_LOG\"\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(
-        bin.join("hyve-serge"),
-        std::fs::Permissions::from_mode(0o755),
-    )
-    .unwrap();
+    );
     let build = |args: &[&str], vars: &[(&str, &str)]| {
         let log = d.join("stages.log");
         let _ = std::fs::remove_file(&log);
@@ -2513,15 +2520,13 @@ fn a_release_build_gives_the_page_its_size_flags() {
 /// logs each stage it runs to `log`.
 #[cfg(unix)]
 fn fake_tool(bin: &Path, framework: &str, version: &str, stages: &[&str], exit: i32) {
-    use std::os::unix::fs::PermissionsExt;
     let path = bin.join(format!("hyve-{framework}"));
     let script = format!(
         "#!/bin/sh\nif [ \"$1\" = stages ]; then printf '%s\\n' {version} {stages}; exit 0; fi\necho \"{framework} $*\" >> \"$HYVE_FAKE_LOG\"\nexit {exit}\n",
         stages = stages.join(" ")
     );
     std::fs::create_dir_all(bin).unwrap();
-    std::fs::write(&path, script).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    executable(&path, &script);
 }
 
 #[cfg(unix)]
@@ -2599,17 +2604,14 @@ fn codegen_and_build_call_the_framework_stages() {
 #[cfg(unix)]
 #[test]
 fn build_shows_a_reported_static_site_last() {
-    use std::os::unix::fs::PermissionsExt;
     let d = framework_workspace("0.1.0", Some("0.2.0"));
     let bin = d.join("bin");
     fake_tool(&bin, "orbic", "0.1.0", &["codegen"], 0);
     let serge = bin.join("hyve-serge");
-    std::fs::write(
+    executable(
         &serge,
         "#!/bin/sh\nif [ \"$1\" = stages ]; then printf '%s\\n' 0.2.0 build; exit 0; fi\necho \"serge $*\" >> \"$HYVE_FAKE_LOG\"\nprintf 'site\\tapp\\t%s/target/serge-site/app\\n' \"$(pwd -P)\" >> \"$HYVE_STAGE_REPORT\"\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&serge, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let (o, log) = hyve_with_tools(&d, &bin, &["build", "--debug"]);
     assert!(o.status.success(), "{}", stderr(&o));
     assert_eq!(log, "orbic codegen\nserge build --debug\n");
@@ -2683,14 +2685,12 @@ fn stage_failures_and_version_mismatches_fail() {
 /// the shell `body`.
 #[cfg(unix)]
 fn fake_dev_tool(bin: &Path, framework: &str, version: &str, body: &str) {
-    use std::os::unix::fs::PermissionsExt;
     let path = bin.join(format!("hyve-{framework}"));
     let script = format!(
         "#!/bin/sh\nif [ \"$1\" = stages ]; then printf '%s\\n' {version} dev; exit 0; fi\n{body}\n"
     );
     std::fs::create_dir_all(bin).unwrap();
-    std::fs::write(&path, script).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    executable(&path, &script);
 }
 
 /// `dev` stages run at the same time with a stdin lifeline: a stage
@@ -2799,9 +2799,8 @@ struct Installing {
 /// system's own folders, so nothing of this machine is read or changed.
 #[cfg(unix)]
 fn hyve_installing(dir: &Path, bin: &Path, args: &[&str]) -> Installing {
-    use std::os::unix::fs::PermissionsExt;
     let cargo = dir.join("stand-in-cargo");
-    std::fs::write(
+    executable(
         &cargo,
         "#!/bin/sh\n\
          if [ \"$1\" != install ]; then exec \"$HYVE_REAL_CARGO\" \"$@\"; fi\n\
@@ -2810,9 +2809,7 @@ fn hyve_installing(dir: &Path, bin: &Path, args: &[&str]) -> Installing {
          root=$7\n\
          [ -f \"$HYVE_WOULD_INSTALL/hyve-$framework\" ] || { echo 'error: no such package' >&2; exit 101; }\n\
          mkdir -p \"$root/bin\" && cp \"$HYVE_WOULD_INSTALL/hyve-$framework\" \"$root/bin/\"\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     std::fs::create_dir_all(bin).unwrap();
     let home = dir.join("cargo-home");
     let stages = dir.join("stages.log");
@@ -2850,20 +2847,17 @@ fn hyve_installing(dir: &Path, bin: &Path, args: &[&str]) -> Installing {
 /// is on `PATH`: every stage it runs logs what it was told about installing.
 #[cfg(unix)]
 fn telling_tool(folder: &Path, framework: &str, version: &str) {
-    use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(folder).unwrap();
     let path = folder.join(format!("hyve-{framework}"));
-    std::fs::write(
+    executable(
         &path,
-        format!(
+        &format!(
             "#!/bin/sh\n\
              if [ \"$1\" = stages ]; then printf '%s\\n' {version} dev codegen; exit 0; fi\n\
              echo \"{framework} $* | from $0 | tools=$HYVE_TOOLS | install=$HYVE_TOOLS_INSTALL\" >> \"$HYVE_FAKE_LOG\"\n\
              if [ \"$1\" = dev ]; then sleep 0.4; fi\n"
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
 }
 
 /// `hyve dev` installs a framework tool that is neither on `PATH` nor in
@@ -3056,18 +3050,15 @@ fn an_install_that_does_not_give_the_tool_fails() {
 /// that no test downloads anything.
 #[cfg(unix)]
 fn offline_curl(bin: &Path, log: &Path) {
-    use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(bin).unwrap();
     let path = bin.join("curl");
-    std::fs::write(
+    executable(
         &path,
-        format!(
+        &format!(
             "#!/bin/sh\necho \"$*\" >> {}\necho 'curl: (6) Could not resolve host: github.com' >&2\nexit 6\n",
             log.display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
 }
 
 /// For a web app, `hyve dev` fetches `wasm-bindgen` into its folder before
@@ -3158,19 +3149,10 @@ fn dev_fetches_wasm_bindgen_for_a_web_app_before_the_stages() {
     }
 
     // Not when `wasm-bindgen` on PATH is that version already.
-    std::fs::write(
-        bin.join("wasm-bindgen"),
-        format!("#!/bin/sh\necho wasm-bindgen {WASM_BINDGEN}\n"),
-    )
-    .unwrap();
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(
-            bin.join("wasm-bindgen"),
-            std::fs::Permissions::from_mode(0o755),
-        )
-        .unwrap();
-    }
+    executable(
+        &bin.join("wasm-bindgen"),
+        &format!("#!/bin/sh\necho wasm-bindgen {WASM_BINDGEN}\n"),
+    );
     let run = hyve_installing(&d, &bin, &["dev"]);
     assert!(run.output.status.success(), "{}", stderr(&run.output));
     assert_eq!(curled(), "");
@@ -3211,7 +3193,6 @@ fn dev_starts_the_server_while_wasm_bindgen_downloads() {
 
 #[cfg(unix)]
 fn slow_download_stopped_by(signal: &str, group: bool) {
-    use std::os::unix::fs::PermissionsExt;
     use std::os::unix::process::CommandExt;
     use std::time::{Duration, Instant};
     const WASM_BINDGEN: &str = "0.2.130";
@@ -3232,9 +3213,7 @@ fn slow_download_stopped_by(signal: &str, group: bool) {
     let bin = d.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let exe = |name: &str, body: &str| {
-        let path = bin.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        executable(&bin.join(name), &format!("#!/bin/sh\n{body}\n"));
     };
     // A download that does not end by itself.
     exe(
@@ -3399,7 +3378,6 @@ fn apps_workspace(apps: &[(&str, &str, &str)], root_files: &[(&str, &str)]) -> P
 /// logs its arguments and the addresses it was given, then runs `then`.
 #[cfg(unix)]
 fn addressed_tool(bin: &Path, framework: &str, version: &str, stages: &[&str], then: &str) {
-    use std::os::unix::fs::PermissionsExt;
     let path = bin.join(format!("hyve-{framework}"));
     let script = format!(
         "#!/bin/sh\n\
@@ -3409,8 +3387,7 @@ fn addressed_tool(bin: &Path, framework: &str, version: &str, stages: &[&str], t
         stages = stages.join(" ")
     );
     std::fs::create_dir_all(bin).unwrap();
-    std::fs::write(&path, script).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    executable(&path, &script);
 }
 
 /// `hyve` with the stand-ins of `bin` first on `PATH` and no `APP_ADDR`
