@@ -21,6 +21,14 @@ This file records the notable changes to the crates published from this reposito
 - The starter apps have a new first screen: a centred column with the project's name, a one-line description, the content and a line naming the file to edit. The notes app (`fullstack`, `monorepo`) shows each note as a card and a "No notes yet" card for an empty list; the counter (`serge-app`, `hyve add ui`) has − and + buttons. This changes only new projects. ([#29](https://github.com/hyperish/hyve/pull/29))
 - CI: the first-run job fails when `hyve dev` compiles `orbic-cli` or `serge-cli` although their release carries a signed archive for the runner. ([#28](https://github.com/hyperish/hyve/pull/28))
 
+## [0.1.5] - 2026-12-24
+
+A hotfix on 0.1.4 for new projects, released from its own branch: nothing under Unreleased is in it.
+
+### Fixed
+
+- A project made by `hyve init` resolves its dependencies again. serge 0.1.4 requires `serde = "=1.0.229"`, which crates.io has yanked, so a project without a `Cargo.lock` failed with "failed to select a version for the requirement". `hyve init` now writes `=0.1.5` for hyve, orbic and serge. In a project made with 0.1.4, change all three to `=0.1.5` together.
+
 ## [0.1.4] - 2026-12-06
 
 ### Added
@@ -127,7 +135,8 @@ This entry covers the Phase 1 prereleases 0.1.0-alpha.0 and 0.1.0-alpha.1, both 
 
 - The `hyve` crate as an initial pre-release with the shared error classification and cooperative cancellation contracts, licensed `MIT OR Apache-2.0`.
 
-[Unreleased]: https://github.com/hyperish/hyve/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/hyperish/hyve/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/hyperish/hyve/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/hyperish/hyve/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/hyperish/hyve/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/hyperish/hyve/compare/v0.1.1...v0.1.2
